@@ -929,7 +929,9 @@ button:disabled {
 
 .picker-preview {
   position: relative;
-  height: 344px;
+  isolation: isolate;
+  height: 330px;
+  flex-shrink: 0;
   border: 2px solid var(--gilt);
   outline: 1px solid #5c4720;
   outline-offset: 3px;
@@ -937,6 +939,7 @@ button:disabled {
 }
 
 #picker-view {
+  position: relative;
   display: block;
   width: 100%;
   height: 100%;
@@ -1000,14 +1003,13 @@ button:disabled {
 #picker-dots {
   flex-grow: 1;
   display: flex;
-  justify-content: center;
-  gap: 7px;
+  justify-content: space-evenly;
 }
 
 #picker-dots span {
-  width: 7px;
-  height: 7px;
-  border: 1.5px solid var(--wine);
+  width: 13px;
+  height: 13px;
+  border: 2px solid var(--wine);
   transform: rotate(45deg);
 }
 
@@ -1015,13 +1017,27 @@ button:disabled {
   background: var(--wine);
 }
 
+/* The name and Select on a slightly darker beige plate at the foot of the column. */
+.picker-plate {
+  margin-top: auto;
+  padding: 10px 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: #e7dcc5;
+  border: 2px solid var(--gilt);
+  outline: 1px solid #5c4720;
+  outline-offset: 3px;
+}
+
 /* The animal's name, in cut-out letters, on one line in a slot of fixed height (mask-picker.ts
    sizes the letters to the name's length), so no name moves Select below it. */
 #picker-name {
   display: flex;
   align-items: center;
+  justify-content: center;
   height: 64px;
-  margin: 4px 0 0;
+  margin: 0;
   font-weight: normal;
 }
 
@@ -1031,10 +1047,13 @@ button:disabled {
   white-space: nowrap;
 }
 
-/* Fixed height, whatever it says: Select, WEARING or WORN BY GUEST n. */
+/* Fixed height, whatever it says: Select (masks drifting in the gold), SELECTED or WORN BY GUEST n. */
 #picker-wear {
+  --pattern-tone: #f4d27a;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
   flex-shrink: 0;
-  margin-top: auto;
   width: 100%;
   height: 56px;
   white-space: nowrap;
@@ -1050,7 +1069,16 @@ button:disabled {
 }
 
 #picker-wear:is(:hover, :focus-visible):enabled {
+  --pattern-tone: #fbe19a;
   background: #f0c85e;
+}
+
+#picker-wear:is(:hover, :focus-visible)::before {
+  animation-play-state: paused;
+}
+
+#picker-wear:disabled::before {
+  display: none;
 }
 
 #picker-wear:focus-visible {
@@ -1081,17 +1109,26 @@ button:disabled {
   gap: 16px 12px;
 }
 
+/* Each tile in its animal's colour (mask-picker.ts sets them), its shape drifting behind the mask;
+   a mask another guest wears goes greyed and faded. */
 #picker-tiles .picker-tile {
   position: relative;
+  isolation: isolate;
   display: block;
   width: 100%;
   height: 100%;
   padding: 0;
-  border: 2px solid #c9bba3;
-  background: var(--paper);
+  border: 3px solid var(--tile-edge);
+  background: var(--tile);
+}
+
+#picker-tiles .picker-tile.taken {
+  border-color: var(--taken-edge);
+  background: var(--taken-tile);
 }
 
 .picker-tile img {
+  position: relative;
   display: block;
   width: 100%;
   height: 100%;
@@ -1099,13 +1136,10 @@ button:disabled {
 }
 
 #picker-tiles .picker-tile:hover {
-  border-color: var(--ink);
-  background: var(--paper);
   transform: translateY(-3px);
 }
 
 #picker-tiles .picker-tile.chosen {
-  border-color: var(--wine);
   box-shadow: 0 0 0 3px var(--wine);
   transform: rotate(-1.5deg);
 }
@@ -1116,12 +1150,12 @@ button:disabled {
 
 .picker-tag {
   position: absolute;
-  left: -6px;
-  top: -9px;
-  padding: 3px 7px 2px;
+  left: -8px;
+  top: -12px;
+  padding: 5px 10px 4px;
   background: var(--ink);
   color: var(--gold);
-  font-size: 12px;
+  font-size: 15px;
   font-weight: 700;
   letter-spacing: 0.12em;
   transform: rotate(-4deg);
@@ -1129,6 +1163,80 @@ button:disabled {
 
 .picker-tile.taken .picker-tag {
   color: var(--powder);
+}
+
+/* The drifting pattern of the preview, the Select button and each tile: a shape repeated on a 32px
+   grid in a darker tone of its ground, inside a layer that clips it (the flag and tags hang over
+   the edges; the button clips its own), looping like the damask of the other buttons. */
+.picker-pattern,
+#picker-wear {
+  --damask-size: 32px;
+}
+
+.picker-pattern {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.picker-pattern::before,
+#picker-wear::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  top: -32px;
+  left: -32px;
+  right: 0;
+  bottom: 0;
+  background: var(--pattern-tone);
+  mask: var(--pattern-shape) 0 0 / 32px 32px repeat;
+  animation: damask-drift 1.6s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .picker-pattern::before,
+  #picker-wear::before {
+    animation: none;
+  }
+}
+
+.picker-preview,
+#picker-wear {
+  --pattern-shape: url('./assets/patterns/mask.svg');
+}
+
+.picker-preview {
+  --pattern-tone: #3a3046;
+}
+
+.picker-tile {
+  --pattern-tone: var(--tile-shape);
+}
+
+.picker-tile.taken {
+  --pattern-tone: var(--taken-shape);
+}
+
+.picker-tile[data-animal='hare'] {
+  --pattern-shape: url('./assets/patterns/moon.svg');
+}
+
+.picker-tile[data-animal='fox'] {
+  --pattern-shape: url('./assets/patterns/spade.svg');
+}
+
+.picker-tile[data-animal='owl'] {
+  --pattern-shape: url('./assets/patterns/eye.svg');
+}
+
+.picker-tile[data-animal='stag'] {
+  --pattern-shape: url('./assets/patterns/star.svg');
+}
+
+.picker-tile[data-animal='lamb'] {
+  --pattern-shape: url('./assets/patterns/heart.svg');
 }
 
 /* ---------- The game ---------- */

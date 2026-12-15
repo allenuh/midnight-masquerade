@@ -82,6 +82,7 @@
             <button id="picker-close" type="button"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4l12 12M16 4L4 16" /></svg><span>CLOSE</span></button>
             <div class="picker-side">
               <div class="picker-preview">
+                <span class="picker-pattern" aria-hidden="true"></span>
                 <img id="picker-view" alt="" />
                 <span id="picker-flag" hidden></span>
               </div>
@@ -90,8 +91,10 @@
                 <span id="picker-dots" aria-hidden="true"></span>
                 <button id="picker-next" type="button" aria-label="Next view"><svg class="icon" viewBox="0 0 18 18" aria-hidden="true"><path d="M7 3l6 6-6 6" /></svg></button>
               </div>
-              <h2 id="picker-name"></h2>
-              <button id="picker-wear" type="button">Select</button>
+              <div class="picker-plate">
+                <h2 id="picker-name"></h2>
+                <button id="picker-wear" type="button">Select</button>
+              </div>
             </div>
             <div id="picker-tiles"></div>
           </section>

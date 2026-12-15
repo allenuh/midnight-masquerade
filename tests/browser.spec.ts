@@ -373,7 +373,7 @@ test('five players fill a room, receive private roles, move, see only permitted 
     // The mask picker: the host's mask can be looked at but not worn; another can, and everyone sees it.
     await second.page.locator('#change-mask').click();
     await expect(second.page.locator('#mask-picker')).toBeVisible();
-    await expect(second.page.locator('#picker-wear')).toHaveText('WEARING');
+    await expect(second.page.locator('#picker-wear')).toHaveText('SELECTED');
     await second.page.getByRole('button', { name: 'The Hare, mask 1 of 3, worn by guest 1' }).click();
     await expect(second.page.locator('#picker-wear')).toBeDisabled();
     await expect(second.page.locator('#picker-wear')).toHaveText('WORN BY GUEST 1');
@@ -381,6 +381,11 @@ test('five players fill a room, receive private roles, move, see only permitted 
     await expect(second.page.locator('#picker-name')).toHaveAttribute('aria-label', 'The Lamb');
     await expect(second.page.locator('#picker-wear')).toHaveText('Select');
     await second.page.locator('#picker-wear').click();
+    // Selecting keeps the picker open, the button now saying so; Escape still closes it.
+    await expect(second.page.locator('#picker-wear')).toHaveText('SELECTED');
+    await expect(second.page.locator('#picker-wear')).toBeDisabled();
+    await expect(second.page.locator('#mask-picker')).toBeVisible();
+    await second.page.keyboard.press('Escape');
     await expect(second.page.locator('#mask-picker')).toBeHidden();
     await expect(host.page.locator('#guest-list li').nth(1)).toHaveText('Guest 2The LambARRIVED');
     expect(await second.page.evaluate(() => localStorage.getItem('mask'))).toBe('lamb_b');

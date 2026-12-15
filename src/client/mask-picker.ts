@@ -3,7 +3,7 @@
 // preview, left side round to right side, under its name in cut-out letters. A mask another guest
 // wears can be looked at but not worn. Wearing sends the choice to the server (main.ts), which has
 // the last word: the room message that follows is what the picker and the guest list show.
-import { MASK_IDS, maskName, type MaskId } from '../shared/masks.js';
+import { MASK_IDS, maskAnimal, maskName, type MaskId } from '../shared/masks.js';
 import type { RoomMessage } from '../shared/protocol.js';
 import { MASK_VIEWS, TILE_VIEW, maskViewUrl } from './masks.js';
 import { afterAnimations, ransom, setTiles } from './ui.js';
@@ -13,6 +13,29 @@ const element = <T extends HTMLElement = HTMLElement>(selector: string): T => do
 // The name's letter size: the fewer its letters, the bigger they are, so every name fills about the
 // same width of the 300 px column on one line (The Fox the largest, The Snow Owl the smallest).
 const nameSize = (text: string): number => Math.min(36, 220 / text.replace(/ /g, '').length);
+
+// Each tile's colours: its ground, the drifting pattern's shape and its border, then the same three
+// greyed for a mask another guest wears (still tinted, so the animal's column reads). An animal's
+// three styles share a hue and value and grow more saturated down the card. The shape is the
+// animal's own (style.css).
+const TILE_COLOURS: Record<MaskId, readonly [string, string, string, string, string, string]> = {
+  hare_a: ['#e8c650', '#cca931', '#8b6e09', '#d5ccab', '#bcb18c', '#80754f'],
+  hare_b: ['#e8be2a', '#cca10c', '#8b6c00', '#d5caa1', '#bcaf82', '#807347'],
+  hare_c: ['#e8b504', '#cc9e00', '#8b6c00', '#d5c797', '#bcad77', '#807240'],
+  fox_a: ['#e47e48', '#c9612a', '#893204', '#d2b6a7', '#b99988', '#7e5d4c'],
+  fox_b: ['#e46421', '#c94804', '#892f00', '#d2af9c', '#b9927d', '#7e5844'],
+  fox_c: ['#e44f00', '#c94500', '#892f00', '#d2a891', '#b98b73', '#7e533c'],
+  owl_a: ['#a9c6e0', '#88a8c5', '#4b6a86', '#bfc7ce', '#9fabb5', '#5e6e7c'],
+  owl_b: ['#9bc0e0', '#7ba2c5', '#416586', '#bbc5ce', '#9ca9b5', '#5b6c7c'],
+  owl_c: ['#8eb9e0', '#6d9cc5', '#376186', '#b7c3ce', '#98a8b5', '#596b7c'],
+  stag_a: ['#2f8286', '#1d7276', '#064d50', '#637a7b', '#516b6c', '#2e494a'],
+  stag_b: ['#198186', '#087176', '#004d50', '#5d7a7b', '#4b6b6c', '#29484a'],
+  stag_c: ['#048086', '#007076', '#004d50', '#577a7b', '#456b6c', '#25484a'],
+  lamb_a: ['#e780a9', '#cb5f8a', '#8b2c51', '#d5b8c3', '#bb98a6', '#805868'],
+  lamb_b: ['#e7669a', '#cb477b', '#8b1946', '#d5b1bf', '#bb91a2', '#805365'],
+  lamb_c: ['#e74d8a', '#cb2e6c', '#8b073b', '#d5aabb', '#bb8a9e', '#804e62'],
+};
+const TILE_COLOUR_NAMES = ['--tile', '--tile-shape', '--tile-edge', '--taken-tile', '--taken-shape', '--taken-edge'];
 
 export function createMaskPicker(onWear: (mask: MaskId) => void) {
   const picker = element('#mask-picker');
@@ -39,13 +62,19 @@ export function createMaskPicker(onWear: (mask: MaskId) => void) {
     const tile = document.createElement('button');
     tile.type = 'button';
     tile.className = 'picker-tile';
+    tile.dataset.animal = maskAnimal(mask);
+    TILE_COLOURS[mask].forEach((colour, index) => tile.style.setProperty(TILE_COLOUR_NAMES[index], colour));
+    // The drifting pattern, clipped to the tile (the tag hangs over its edge).
+    const pattern = document.createElement('span');
+    pattern.className = 'picker-pattern';
+    pattern.setAttribute('aria-hidden', 'true');
     const image = document.createElement('img');
     image.src = maskViewUrl(mask, TILE_VIEW);
     image.alt = '';
     image.decoding = 'async';
     const tag = document.createElement('span');
     tag.className = 'picker-tag';
-    tile.append(image, tag);
+    tile.append(pattern, image, tag);
     tile.addEventListener('click', () => {
       selected = mask;
       draw();
@@ -82,7 +111,7 @@ export function createMaskPicker(onWear: (mask: MaskId) => void) {
     }
     const canWear = selected !== worn && seat === undefined;
     wearButton.disabled = !canWear;
-    wearButton.textContent = canWear ? 'Select' : seat !== undefined ? `WORN BY ${guest(seat)}` : 'WEARING';
+    wearButton.textContent = canWear ? 'Select' : seat !== undefined ? `WORN BY ${guest(seat)}` : 'SELECTED';
   }
 
   function readRoom(room: RoomMessage): void {
@@ -116,7 +145,9 @@ export function createMaskPicker(onWear: (mask: MaskId) => void) {
   wearButton.addEventListener('click', () => {
     if (wearButton.disabled) return;
     onWear(selected);
-    close();
+    // The picker stays open: the room message that answers turns the button to SELECTED and disables
+    // it, so focus moves to the mask's tile first (Escape and Tab need it inside the card).
+    tiles.get(selected)!.tile.focus();
   });
   // A click on the dimmed room around the card closes it.
   picker.addEventListener('click', (event) => {
