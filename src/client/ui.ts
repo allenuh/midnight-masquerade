@@ -3,8 +3,12 @@
 // Everything here only draws what main.ts hands it; no rule or state lives in this module.
 import { flashlightStage } from '../shared/flashlight.js';
 import { GAMEPLAY } from '../shared/gameplay-config.js';
+import type { ColourId } from '../shared/colours.js';
+import { maskName, type MaskId } from '../shared/masks.js';
 import type { HunterId, RoomMessage, RoundResult, ServerMessage } from '../shared/protocol.js';
 import type { Tuning } from '../shared/tuning.js';
+import { dress } from './colours.js';
+import { maskIconUrl } from './masks.js';
 import { TRANSITION } from './transition.js';
 
 type Snapshot = Extract<ServerMessage, { type: 'snapshot' }>;
@@ -14,7 +18,7 @@ const element = <T extends HTMLElement = HTMLElement>(selector: string): T => do
 // Calls `done` when every finite CSS animation now on `target` or inside it has ended, so the timings
 // live only in style.css. With reduced motion there are none, and `done` runs at once. The cut-out
 // letters' endless jitter does not count.
-function afterAnimations(target: HTMLElement, done: () => void): void {
+export function afterAnimations(target: HTMLElement, done: () => void): void {
   const finite = target.getAnimations({ subtree: true })
     .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity);
   void Promise.allSettled(finite.map((animation) => animation.finished)).then(done);
@@ -157,31 +161,91 @@ export function setRoomCode(target: HTMLElement, code: string): void {
   })]);
 }
 
-// The guest list: the seats filled so far in join order (the host is always the first), this
-// player's own seat in cream, and the empty seats still to fill.
-export function renderGuests(list: HTMLElement, room: RoomMessage, seats: number): void {
+// The guest list: the seats filled so far in join order (the host is always the first), each with
+// the mask its guest wears and their name in their colour, then the empty seats. This client's own
+// row has the button that opens the picker (`onChangeLook`).
+export function renderGuests(list: HTMLElement, room: RoomMessage, seats: number, onChangeLook: () => void): void {
   const rows: HTMLLIElement[] = [];
   for (let seat = 0; seat < seats; seat++) {
     const row = document.createElement('li');
-    const name = document.createElement('span');
-    name.className = 'guest-name';
     const state = document.createElement('span');
     state.className = 'guest-state';
-    if (seat < room.players) {
+    const mask = room.masks[seat];
+    const colour = room.colours[seat];
+    if (mask && colour) dress(row, colour);
+    if (seat < room.players && mask) {
       const you = seat === room.seat;
       row.className = you ? 'guest you' : 'guest';
+      const text = document.createElement('span');
+      text.className = 'guest-text';
+      const nameLine = document.createElement('span');
+      nameLine.className = 'guest-name-line';
+      const name = document.createElement('span');
+      name.className = 'guest-name';
       name.textContent = `Guest ${seat + 1}`;
-      state.textContent = [seat === 0 ? 'HOST' : '', you ? 'YOU' : ''].filter(Boolean).join(' · ') || 'ARRIVED';
-      row.append(maskIcon('mask'), name, state);
+      nameLine.append(name);
+      if (you) {
+        const tag = document.createElement('span');
+        tag.className = 'guest-tag';
+        tag.textContent = seat === 0 ? 'HOST (YOU)' : '(YOU)';
+        nameLine.append(tag);
+      }
+      const animal = document.createElement('span');
+      animal.className = 'guest-mask';
+      animal.textContent = maskName(mask);
+      text.append(nameLine, animal);
+      row.append(maskImage(mask, colour, 'guest-icon'), text);
+      if (you) {
+        const change = document.createElement('button');
+        change.type = 'button';
+        change.id = 'change-look';
+        change.setAttribute('aria-haspopup', 'dialog');
+        change.append(maskIcon('mask'), 'CHANGE LOOK');
+        change.addEventListener('click', onChangeLook);
+        row.append(change);
+      } else {
+        state.textContent = seat === 0 ? 'HOST' : 'ARRIVED';
+        row.append(state);
+      }
+    } else if (seat < room.players + room.dummies && mask) {
+      // DEBUG-ROOM: a test lobby's dummy, keeping the seat until a guest joins.
+      row.className = 'guest dummy';
+      const text = document.createElement('span');
+      text.className = 'guest-text';
+      const name = document.createElement('span');
+      name.className = 'guest-name';
+      name.textContent = 'Dummy';
+      const animal = document.createElement('span');
+      animal.className = 'guest-mask';
+      animal.textContent = maskName(mask);
+      text.append(name, animal);
+      state.textContent = 'DUMMY';
+      row.append(maskImage(mask, colour, 'guest-icon'), text, state);
     } else {
       row.className = 'guest empty';
-      name.textContent = 'An empty slot…';
+      const slot = document.createElement('span');
+      slot.className = 'guest-slot';
+      slot.append(maskIcon('mask-outline'));
+      const gap = document.createElement('span');
+      gap.className = 'guest-text';
       state.textContent = 'WAITING';
-      row.append(maskIcon('mask-outline'), name, state);
+      row.append(slot, gap, state);
     }
     rows.push(row);
   }
   list.replaceChildren(...rows);
+}
+
+// A mask's icon (art/mask_ui_assets.py) in its guest's colour, as a picture. Its name is always written
+// beside it.
+export function maskImage(mask: MaskId, colour: ColourId, className: string): HTMLImageElement {
+  const image = document.createElement('img');
+  image.className = className;
+  image.src = maskIconUrl(mask, colour);
+  image.alt = '';
+  image.width = image.height = 48;
+  image.decoding = 'async';
+  return image;
 }
 
 function maskIcon(symbol: 'mask' | 'mask-down' | 'mask-outline'): SVGSVGElement {
@@ -229,7 +293,8 @@ export function createHud() {
   setTiles(element('#creature-title'), [THE_CREATURE]);
 
   // One card per Hunter, made once and restyled from each snapshot.
-  const cards = new Map<HunterId, { card: HTMLElement; name: HTMLElement; state: HTMLElement; bar: HTMLElement; fill: HTMLElement; icon: SVGSVGElement }>();
+  // Each shows the mask its Hunter wears, and its name in their colour: the two say who they are.
+  const cards = new Map<HunterId, { card: HTMLElement; name: HTMLElement; state: HTMLElement; bar: HTMLElement; fill: HTMLElement; icon: HTMLImageElement }>();
   for (const id of ['H1', 'H2', 'H3', 'H4'] as const) {
     const card = document.createElement('div');
     card.className = 'team-card';
@@ -245,7 +310,7 @@ export function createHud() {
     const fill = document.createElement('div');
     bar.append(fill);
     text.append(name, state, bar);
-    const icon = maskIcon('mask');
+    const icon = maskImage('hare_a', 'yellow', 'team-icon');
     card.append(icon, text);
     teamCards.append(card);
     cards.set(id, { card, name, state, bar, fill, icon });
@@ -275,12 +340,17 @@ export function createHud() {
         const percent = Math.floor(hunter.revive * 100);
         card.classList.toggle('you', hunter.id === self);
         card.classList.toggle('down', hunter.down);
-        name.textContent = hunter.id === self ? `${hunter.id} · YOU` : hunter.id;
-        state.textContent = hunter.down ? `DOWN · ${percent}%` : 'ACTIVE';
+        name.textContent = maskName(hunter.mask).replace(/^The /, '');
+        state.textContent = hunter.down ? `DOWN · ${percent}%` : hunter.id === self ? 'YOU' : 'ACTIVE';
         bar.hidden = !hunter.down;
         bar.setAttribute('aria-label', `Revive progress ${percent} percent`);
         fill.style.width = `${percent}%`;
-        icon.querySelector('use')!.setAttribute('href', hunter.down ? '#mask-down' : '#mask');
+        const look = `${hunter.mask}:${hunter.colour}`;
+        if (card.dataset.look !== look) {
+          card.dataset.look = look;
+          dress(card, hunter.colour);
+          icon.src = maskIconUrl(hunter.mask, hunter.colour);
+        }
       }
 
       const final = snapshot.roundState === 'running' && snapshot.timeRemaining <= GAMEPLAY.round.finalWarningSeconds;
@@ -371,7 +441,8 @@ export function createRoleReveal() {
         if (snapshot.roundId === round) return;
         round = snapshot.roundId;
         setTiles(title, [ransom(snapshot.role === 'creature' ? 'YOU ARE THE CREATURE' : 'YOU ARE A HUNTER', 60)]);
-        detail.textContent = snapshot.role === 'creature' ? '' : snapshot.self;
+        const mask = snapshot.role === 'creature' ? null : snapshot.hunters.find((hunter) => hunter.id === snapshot.self)?.mask;
+        detail.textContent = mask ? maskName(mask).toUpperCase() : '';
         // Taken off and put back with a style flush between, so a restart mid-reveal plays it again.
         overlay.classList.remove('entering', 'leaving');
         overlay.hidden = false;
@@ -478,8 +549,21 @@ export function createResult() {
         ['GUESTS CAUGHT', String(stats.caught)], ['REVIVED', String(stats.revived)],
         ['BATTERIES FOUND', String(stats.batteries)], ['LIGHT ON IT', `${stats.lit.toFixed(1)} s`],
       ]);
-      gazetteFlashlight.textContent = `Flashlight time: ${(Object.entries(stats.flashlight) as [HunterId, number][])
-        .map(([id, seconds]) => `${id} ${Math.round(seconds)} s`).join(' · ')}`;
+      // Each Hunter's time with the beam on, by the mask they wore.
+      const flashlightLabel = document.createElement('dt');
+      flashlightLabel.textContent = 'FLASHLIGHT';
+      gazetteFlashlight.replaceChildren(flashlightLabel, ...(Object.entries(stats.flashlight) as [HunterId, number][]).map(([id, seconds]) => {
+        const worn = snapshot.hunters.find((hunter) => hunter.id === id);
+        const entry = document.createElement('dd');
+        if (worn) {
+          entry.append(maskImage(worn.mask, worn.colour, 'gazette-icon'));
+          entry.setAttribute('aria-label', `${maskName(worn.mask)} ${Math.round(seconds)} seconds`);
+        } else {
+          entry.append(`${id} `);
+        }
+        entry.append(`${Math.round(seconds)} s`);
+        return entry;
+      }));
 
       // Everything is drawn: play the overlay's entrance (style.css), once.
       if (overlay.hidden) return;

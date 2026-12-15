@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { gunzipSync } from 'node:zlib';
 import { createGameServer } from '../src/server/server.js';
 import { createStaticHandler } from '../src/server/static.js';
 import { loadMapCatalog } from '../src/server/maps.js';
@@ -18,14 +19,17 @@ import { loadMapCatalog } from '../src/server/maps.js';
 
 const repoFile = (path: string) => fileURLToPath(new URL(`../${path}`, import.meta.url));
 
-type Reply = { status: number; headers: IncomingMessage['headers']; body: string };
+type Reply = { status: number; headers: IncomingMessage['headers']; body: string; bytes: Buffer };
 
-function fetchRaw(port: number, path: string, method = 'GET'): Promise<Reply> {
+function fetchRaw(port: number, path: string, method = 'GET', headers: Record<string, string> = {}): Promise<Reply> {
   return new Promise((resolve, reject) => {
-    const req = httpRequest({ host: '127.0.0.1', port, path, method }, (response) => {
+    const req = httpRequest({ host: '127.0.0.1', port, path, method, headers }, (response) => {
       const chunks: Buffer[] = [];
       response.on('data', (chunk: Buffer) => chunks.push(chunk));
-      response.on('end', () => resolve({ status: response.statusCode!, headers: response.headers, body: Buffer.concat(chunks).toString() }));
+      response.on('end', () => {
+        const bytes = Buffer.concat(chunks);
+        resolve({ status: response.statusCode!, headers: response.headers, body: bytes.toString(), bytes });
+      });
     });
     req.on('error', reject);
     req.end();
@@ -77,6 +81,24 @@ test('the static server hands out the built client and nothing beside it', { tim
   assert.equal(head.status, 200);
   assert.equal(head.body, '');
   assert.equal(head.headers['content-length'], String('console.log("game")'.length));
+
+  // Gzipped for a client that takes it, as every browser does, and only then; pictures are packed already.
+  const gzip = { 'Accept-Encoding': 'gzip, deflate, br' };
+  for (let time = 0; time < 2; time += 1) {
+    const packed = await fetchRaw(port, '/assets/index-abc123.js', 'GET', gzip);
+    assert.equal(packed.headers['content-encoding'], 'gzip');
+    assert.equal(packed.headers.vary, 'Accept-Encoding');
+    assert.equal(packed.headers['content-length'], String(packed.bytes.length));
+    assert.equal(gunzipSync(packed.bytes).toString(), 'console.log("game")');
+  }
+  assert.equal(script.headers['content-encoding'], undefined);
+  assert.equal((await fetchRaw(port, '/assets/index-abc123.js', 'GET', { 'Accept-Encoding': 'gzip;q=0' })).headers['content-encoding'], undefined);
+  writeFileSync(join(dist, 'client', 'assets', 'index-abc123.js'), 'console.log("rebuilt game")');
+  assert.equal(gunzipSync((await fetchRaw(port, '/assets/index-abc123.js', 'GET', gzip)).bytes).toString(), 'console.log("rebuilt game")');
+  writeFileSync(join(dist, 'client', 'assets', 'mask-abc123.webp'), 'a picture');
+  const picture = await fetchRaw(port, '/assets/mask-abc123.webp', 'GET', gzip);
+  assert.equal(picture.headers['content-type'], 'image/webp');
+  assert.equal(picture.headers['content-encoding'], undefined);
 
   // Nothing beside the client: not the compiled server, not the editor, not the maps,
   // however the path is spelled.

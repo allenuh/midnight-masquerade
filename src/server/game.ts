@@ -3,6 +3,7 @@ import { flashlightRange } from '../shared/flashlight.js';
 import { GAMEPLAY } from '../shared/gameplay-config.js';
 import type { World } from '../shared/map/world.js';
 import { segmentBlocked } from '../shared/raycast.js';
+import { chooseLook, type Look } from '../shared/colours.js';
 import { DEFAULT_TUNING, defaultTuning, type Tuning } from '../shared/tuning.js';
 import { constrainToWalls, distance3D, sphereInCone, spheresTouchDuringStep } from './spatial.js';
 import type {
@@ -43,6 +44,7 @@ export type CreatureState = {
 export type Hunter = {
   id: HunterId;
   player: PlayerId;
+  look: Look; // the player's mask and colour, fixed for the round
   position: Position;
   facing: number;
   input: InputState;
@@ -216,8 +218,9 @@ export function roleOf(game: Game, player: PlayerId): 'creature' | HunterId | nu
 
 // Starts a round for exactly PLAYER_COUNT distinct players: one becomes the Creature by
 // private server randomness, the rest become H1..H4 in the given order. Every start,
-// including a restart of a running round, rolls the Creature again.
-export function startRound(game: Game, players: readonly PlayerId[]): void {
+// including a restart of a running round, rolls the Creature again. `looks` are the players'
+// lobby choices; anyone without one (a debug dummy) gets a free one as if seated there.
+export function startRound(game: Game, players: readonly PlayerId[], looks: ReadonlyMap<PlayerId, Look> = new Map()): void {
   if (players.length !== PLAYER_COUNT || new Set(players).size !== PLAYER_COUNT) {
     throw new Error(`A round needs exactly ${PLAYER_COUNT} distinct players`);
   }
@@ -225,10 +228,19 @@ export function startRound(game: Game, players: readonly PlayerId[]): void {
   // Rolled fresh on every start, including restarts: no player keeps a spawn between rounds.
   const spawns = chooseSpawns(game.world.creatureSpawns, game.world.hunterSpawns, players.length - 1);
   game.creature = { player: players[creatureIndex], position: spawns.creature, facing: CREATURE_SPAWN_FACING, input: emptyInput() };
+  const worn = [...looks.values()];
+  const lookOf = players.map((player, seat) => {
+    const chosen = looks.get(player);
+    if (chosen) return chosen;
+    const look = chooseLook({}, seat, worn);
+    worn.push(look);
+    return look;
+  });
   game.hunters = players
+    .map((player, seat) => ({ player, look: lookOf[seat] }))
     .filter((_, index) => index !== creatureIndex)
-    .map((player, slot) => ({
-      id: HUNTER_IDS[slot], player, position: spawns.hunters[slot], facing: SPAWN_FACING,
+    .map(({ player, look }, slot) => ({
+      id: HUNTER_IDS[slot], player, look, position: spawns.hunters[slot], facing: SPAWN_FACING,
       input: emptyInput(), battery: game.tuning.batteryMax, down: false, reviveTicks: 0,
     }));
   // Every resource is rebuilt here, so nothing leaks from the previous round: HP and the
@@ -639,6 +651,8 @@ export function snapshotFor(game: Game, player: PlayerId): HunterSnapshot | Crea
   // and down / revival state. It carries no proximity band and nothing about the Creature.
   const hunters: HunterView[] = game.hunters.map((hunter) => ({
     id: hunter.id,
+    mask: hunter.look.mask,
+    colour: hunter.look.colour,
     position: copyPosition(hunter.position),
     facing: hunter.facing,
     // An empty battery reads as no light at all: the beam does nothing and is not drawn.
