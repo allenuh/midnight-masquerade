@@ -1,5 +1,5 @@
 # The masks' 2D assets for the game's UI, written into src/client/assets/masks/:
-#   <id>.svg            the icon (guest list, HUD, results): the animal's line art on its colour
+#   <id>.svg            the icon (guest list, HUD, results): the animal's line art on its guest's colour
 #   <id>_left_34.webp   the mask from the left, three quarters on (art/masks/review/renders/, from
 #                       art/render_masks.py): the picker's tile, and its portrait until the model is ready
 # Developer-only, plain Python with Pillow (no Blender), re-run by hand after changing a drawing here
@@ -7,13 +7,12 @@
 #     python art/mask_ui_assets.py
 # The models themselves are exported to the same folder by art/build_masks.py.
 #
-# Icons: one line drawing per animal, the same in all three styles, in a 48-unit box. Every icon's
-# ground is the animal's Ransom Note colour; the lines are a deep shade of it (a pale one on the
-# stag's dark teal), never black. The style shows in the ground only:
+# Icons: one line drawing per animal, the same in all three styles, in a 48-unit box. Their colours are
+# the guest's, so the files hold names in braces ({ground}, {line}, {dot}, {corner}, {gilt}) that
+# src/client/masks.ts fills in, and do not draw on their own. The style shows in the ground only:
 #   a (Classic)       flat paper, tilted like the ransom-note letters' torn tiles
 #   b (Ransom Note)   pinked edge and the title screen's damask dots, tone on tone
 #   c (Midnight Ball) cut corners, a gold frame, and gold edging along every line
-import colorsys
 import math
 from pathlib import Path
 
@@ -28,31 +27,9 @@ STYLES = ['a', 'b', 'c']
 VIEW = 'left_34'
 W = 48
 
-GROUND = {'hare': '#e5b84a', 'fox': '#d9662e', 'owl': '#93b6d6', 'stag': '#1f6f73', 'lamb': '#e0568f'}
-GOLD = '#e5b84a'
-# On the hare's own gold, the edging is a paler gold so it still shows.
-EDGE = {'hare': '#fff0c2'}
+# Filled in by the client: the ground, the drawing's lines, the damask's dots and the Midnight Ball's gilt.
+GROUND, LINE, DOT, CORNER, GILT = '{ground}', '{line}', '{dot}', '{corner}', '{gilt}'
 LINE_WIDTH, THIN_WIDTH = 2.0, 1.1
-
-
-def mix(hex_a, hex_b, t):
-    a = [int(hex_a[i:i + 2], 16) for i in (1, 3, 5)]
-    b = [int(hex_b[i:i + 2], 16) for i in (1, 3, 5)]
-    return '#' + ''.join(f'{round(x + (y - x) * t):02x}' for x, y in zip(a, b))
-
-
-def shade(hex_colour, lightness):
-    """The same hue at another lightness: the line colour."""
-    r, g, b = (int(hex_colour[i:i + 2], 16) / 255 for i in (1, 3, 5))
-    h, _, s = colorsys.rgb_to_hls(r, g, b)
-    r, g, b = colorsys.hls_to_rgb(h, lightness, min(1.0, s * (0.9 if lightness < 0.5 else 0.7)))
-    return '#' + ''.join(f'{round(v * 255):02x}' for v in (r, g, b))
-
-
-LINE = {a: shade(GROUND[a], 0.86 if a == 'stag' else 0.22) for a in ANIMALS}
-# The damask, as the buttons and guest rows draw it: lighter dots in the ground's own colour.
-DOT = {a: mix(GROUND[a], '#ffffff', 0.21) for a in ANIMALS}
-CORNER = {a: mix(GROUND[a], '#ffffff', 0.12) for a in ANIMALS}
 
 
 def circle(x, y, r):
@@ -176,14 +153,15 @@ def pinked(teeth=7, depth=1.9):
     return poly(points)
 
 
-def damask(animal, tile=12):
+def damask(tile=12):
+    # As the buttons and guest rows draw it: lighter dots in the ground's own colour.
     # The CSS damask's dots: radius 18 % of the centre-to-corner distance, 9 % of the corner-to-corner.
     r = tile * 0.18 * math.sqrt(2) / 2
     return (
         f'<pattern id="damask" width="{tile}" height="{tile}" patternUnits="userSpaceOnUse">'
-        f'<rect width="{tile}" height="{tile}" fill="{GROUND[animal]}"/>'
-        f'<circle cx="{tile / 2:g}" cy="{tile / 2:g}" r="{r:.2f}" fill="{DOT[animal]}"/>'
-        f'<circle r="{r:.2f}" fill="{CORNER[animal]}"/><circle cx="{tile}" cy="{tile}" r="{r:.2f}" fill="{CORNER[animal]}"/>'
+        f'<rect width="{tile}" height="{tile}" fill="{GROUND}"/>'
+        f'<circle cx="{tile / 2:g}" cy="{tile / 2:g}" r="{r:.2f}" fill="{DOT}"/>'
+        f'<circle r="{r:.2f}" fill="{CORNER}"/><circle cx="{tile}" cy="{tile}" r="{r:.2f}" fill="{CORNER}"/>'
         '</pattern>'
     )
 
@@ -199,24 +177,23 @@ def fill(d, colour):
 
 
 def face(animal, edge=None):
-    art, ink = ART[animal], LINE[animal]
+    art = ART[animal]
     out = ''
     if edge:
         out += strokes(art['line'], edge, LINE_WIDTH + 1.8) + strokes(art['thin'], edge, THIN_WIDTH + 1.4)
-    out += fill(art['solid'], ink) + strokes(art['thin'], ink, THIN_WIDTH) + strokes(art['line'], ink, LINE_WIDTH)
+    out += fill(art['solid'], LINE) + strokes(art['thin'], LINE, THIN_WIDTH) + strokes(art['line'], LINE, LINE_WIDTH)
     return ART_BOX + out + '</g>'
 
 
 def icon(animal, style):
     head = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {W}" width="{W}" height="{W}">'
     if style == 'a':
-        body = fill(poly(TILTS[ANIMALS.index(animal) % 4]), GROUND[animal]) + face(animal)
+        body = fill(poly(TILTS[ANIMALS.index(animal) % 4]), GROUND) + face(animal)
     elif style == 'b':
-        body = '<defs>' + damask(animal) + '</defs>' + fill(pinked(), 'url(#damask)') + face(animal)
+        body = '<defs>' + damask() + '</defs>' + fill(pinked(), 'url(#damask)') + face(animal)
     else:
-        gold = EDGE.get(animal, GOLD)
-        body = (fill(CHAMFER, GROUND[animal]) + strokes(FRAME, LINE[animal], 2.2) + strokes(FRAME, gold, 1.0)
-                + face(animal, gold))
+        body = (fill(CHAMFER, GROUND) + strokes(FRAME, LINE, 2.2) + strokes(FRAME, GILT, 1.0)
+                + face(animal, GILT))
     return head + body + '</svg>\n'
 
 

@@ -1,3 +1,4 @@
+import type { ColourId } from './colours.js';
 import type { GameMap } from './map/schema.js';
 import type { MaskId } from './masks.js';
 import type { Tuning } from './tuning.js';
@@ -19,13 +20,13 @@ export type Position = { x: number; y: number; z: number };
 // Hunter, the sprint for the Creature.
 export type InputState = { up: boolean; down: boolean; left: boolean; right: boolean; light: boolean };
 
-// `mask` on create and join is the mask this device wore last (kept in localStorage): the guest gets
-// it if nobody else wears it, else their seat's Classic (src/shared/masks.ts).
+// `mask` and `colour` on create and join are the ones this device wore last (kept in localStorage): the
+// guest gets each if nobody else has it, else their seat's own (src/shared/masks.ts, colours.ts).
 export type ClientMessage =
-  | { type: 'create'; mask?: MaskId }
-  | { type: 'join'; code: string; mask?: MaskId }
-  // In the lobby only: wear another mask, if nobody else wears it.
-  | { type: 'mask'; mask: MaskId }
+  | { type: 'create'; mask?: MaskId; colour?: ColourId }
+  | { type: 'join'; code: string; mask?: MaskId; colour?: ColourId }
+  // In the lobby only: wear this mask and colour, if nobody else has either.
+  | { type: 'look'; mask: MaskId; colour: ColourId }
   // Host only: starts a round (or restarts the current one) once the room is full.
   | { type: 'start' }
   // Host only, and only between rounds: switch the room to another catalogued map.
@@ -44,7 +45,7 @@ export type ClientMessage =
   // DEBUG-MENU: host only, while a round runs: bring the Creature's HP to zero, as a kill would.
   | { type: 'exorcise' }
   // DEBUG-ROOM: a room that can start without a full party, and its start with the host's role.
-  | { type: 'debugCreate'; mask?: MaskId }
+  | { type: 'debugCreate'; mask?: MaskId; colour?: ColourId }
   | { type: 'debugStart'; role: DebugRole };
 
 // DEBUG-ROOM: the role the host takes in a debug room (src/server/debug-room.ts).
@@ -55,8 +56,9 @@ export type DebugRole = 'hunter' | 'creature' | 'random';
 // state. Never a proximity band or anything about the Creature.
 export type HunterView = {
   id: HunterId;
-  // The mask this Hunter's player wears, chosen in the lobby.
+  // The mask this Hunter's player wears and the colour they are known by, chosen in the lobby.
   mask: MaskId;
+  colour: ColourId;
   position: Position;
   // Facing angle in radians on the ground plane: direction = (cos, 0, sin). W (up) is -PI/2.
   facing: number;
@@ -89,10 +91,11 @@ export type RoomMessage = {
   // The room's gameplay values, the same for everyone in it: the defaults unless the host
   // changed them. Public room data, so every client draws cones and stages to match.
   tuning: Tuning;
-  // Each guest's mask, by seat. No two are the same.
+  // Each guest's mask, and each guest's colour, by seat. No two are the same.
   masks: MaskId[];
+  colours: ColourId[];
   // DEBUG-ROOM: in a test lobby, the dummies sitting in the seats after the `players` real ones
-  // (their masks follow in `masks`). 0 in any other room.
+  // (their masks and colours follow in `masks` and `colours`). 0 in any other room.
   dummies: number;
 };
 

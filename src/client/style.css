@@ -607,7 +607,8 @@ button:disabled {
 .guest:nth-child(odd) { transform: rotate(-0.6deg); }
 .guest:nth-child(even) { transform: rotate(0.8deg); }
 
-/* The mask the guest wears (art/mask_ui_assets.py), its animal under the guest's name. */
+/* The mask the guest wears (art/mask_ui_assets.py), its animal under the guest's name; both the icon's
+   ground and the name are in the guest's colour (`--guest*`, colours.ts). */
 .guest-icon {
   flex-shrink: 0;
   display: block;
@@ -632,6 +633,11 @@ button:disabled {
   font-family: var(--alfa);
   font-size: 20px;
   white-space: nowrap;
+  color: var(--guest-on-ink);
+}
+
+.guest.you .guest-name {
+  color: var(--guest-on-cream);
 }
 
 .guest-tag {
@@ -647,7 +653,7 @@ button:disabled {
 .guest-mask {
   font-size: 13px;
   font-weight: 700;
-  color: var(--powder);
+  color: #c9bba3;
 }
 
 .guest.you .guest-mask {
@@ -655,7 +661,7 @@ button:disabled {
 }
 
 /* Your own row's way into the mask picker: a torn ink scrap. */
-#change-mask {
+#change-look {
   flex-shrink: 0;
   display: flex;
   align-items: center;
@@ -674,25 +680,25 @@ button:disabled {
   clip-path: polygon(0 6%, 97% 0, 100% 94%, 3% 100%);
 }
 
-#change-mask .icon {
+#change-look .icon {
   width: 28px;
   height: 15px;
-  color: var(--gold);
+  color: var(--guest-on-ink);
   stroke-width: 2.6;
 }
 
-#change-mask:is(:hover, :focus-visible) {
+#change-look:is(:hover, :focus-visible) {
   background: var(--wine);
 }
 
 /* The torn edge clips the usual outline. */
-#change-mask:focus-visible {
+#change-look:focus-visible {
   outline: none;
   background: var(--gold);
   color: var(--ink);
 }
 
-#change-mask:focus-visible .icon {
+#change-look:focus-visible .icon {
   color: var(--ink);
 }
 
@@ -868,9 +874,9 @@ button:disabled {
 .picker-card {
   position: absolute;
   left: 120px;
-  top: 140px;
+  top: 88px;
   width: 1200px;
-  height: 620px;
+  height: 742px;
   padding: 30px 40px 32px;
   display: flex;
   gap: 36px;
@@ -881,11 +887,21 @@ button:disabled {
   box-shadow: 0 0 0 9px var(--gilt);
 }
 
-/* Close: a torn ink scrap pinned over the card's top edge. */
+/* Leave, half behind the card, is out of sight while the picker is open. */
+#leave-room {
+  transition: opacity 0.2s, visibility 0.2s;
+}
+
+#room-screen:has(~ #mask-picker:not([hidden], .leaving)) #leave-room {
+  opacity: 0;
+  visibility: hidden;
+}
+
+/* Close: a torn ink scrap pinned over the card's top edge, clear of the tiles' tags. */
 #picker-close {
   position: absolute;
-  right: 28px;
-  top: -24px;
+  right: 92px;
+  top: -30px;
   z-index: 1;
   display: flex;
   align-items: center;
@@ -920,19 +936,19 @@ button:disabled {
 }
 
 .picker-side {
-  width: 300px;
+  width: 350px;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 18px;
 }
 
 .picker-preview {
   position: relative;
   isolation: isolate;
-  height: 386px;
+  flex: 1 1 0;
+  min-height: 0;
   user-select: none;
-  flex-shrink: 0;
   border: 2px solid var(--gilt);
   outline: 1px solid #5c4720;
   outline-offset: 3px;
@@ -946,24 +962,8 @@ button:disabled {
   height: 100%;
   object-fit: contain;
   object-position: 50% 100%;
-}
-
-#picker-flag {
-  position: absolute;
-  left: -8px;
-  top: 12px;
-  padding: 4px 9px 3px;
-  background: var(--gold);
-  color: #2a1a10;
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  transform: rotate(-4deg);
-}
-
-#picker-flag.taken {
-  background: var(--powder);
-  color: var(--text);
+  /* The rim, in the colour looked at, that the model draws for itself. */
+  filter: drop-shadow(3.5px 0 0 var(--rim)) drop-shadow(-3.5px 0 0 var(--rim)) drop-shadow(0 3.5px 0 var(--rim)) drop-shadow(0 -3.5px 0 var(--rim));
 }
 
 /* The model (mask-preview.ts) over the still it stands in for, dragged to turn it. */
@@ -1097,13 +1097,19 @@ button:disabled {
   cursor: not-allowed;
 }
 
-/* Five animals across, the three styles down. */
-#picker-tiles {
+.picker-choices {
   flex-grow: 1;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+/* Five animals across, the three styles down. */
+#picker-tiles {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
-  grid-auto-rows: 174px;
+  grid-auto-rows: 172px;
   gap: 16px 12px;
 }
 
@@ -1159,9 +1165,119 @@ button:disabled {
   transform: rotate(-4deg);
 }
 
-.picker-tile.taken .picker-tag {
+:is(.picker-tile, .seal).taken .picker-tag {
   color: var(--powder);
 }
+
+/* A wax seal for every colour (seals.ts) on a ribbon of the one looked at, on the same plate as Select. */
+#picker-seals {
+  position: relative;
+  isolation: isolate;
+  height: 106px;
+  padding: 0 10px;
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  align-items: center;
+  justify-items: center;
+  background: #e7dcc5;
+  border: 2px solid var(--gilt);
+  outline: 1px solid #5c4720;
+  outline-offset: 3px;
+}
+
+#picker-seals::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  left: 0;
+  right: 0;
+  top: 40px;
+  height: 22px;
+  background: var(--ribbon);
+  border: solid var(--ribbon-edge);
+  border-width: 3px 0;
+}
+
+.seal {
+  position: relative;
+}
+
+.seal button {
+  display: block;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  transition: transform 0.15s;
+}
+
+.seal button:hover:enabled {
+  transform: translateY(-3px);
+}
+
+.seal.chosen button,
+.seal.chosen button:hover:enabled {
+  transform: translateY(-3px) rotate(-5deg) scale(1.1);
+}
+
+.seal button:disabled {
+  opacity: 1;
+  cursor: not-allowed;
+}
+
+.seal button:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}
+
+.seal svg {
+  display: block;
+  width: 78px;
+  height: 78px;
+  overflow: visible;
+}
+
+.seal .picker-tag {
+  left: -5px;
+  top: -9px;
+  z-index: 1;
+  padding: 4px 8px 3px;
+  font-size: 13px;
+  letter-spacing: 0.1em;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.seal-ring,
+.seal-gap {
+  fill: none;
+}
+
+.seal.chosen .seal-ring {
+  fill: var(--ink);
+}
+
+.seal.chosen .seal-gap {
+  fill: #fbf6ea;
+}
+
+.seal-edge { fill: var(--wax-edge); }
+.seal-wax { fill: var(--wax-base); }
+.seal-light { fill: var(--wax-light); }
+.seal-plain { fill: var(--wax-shade); }
+
+.seal-shine {
+  fill: none;
+  stroke: var(--wax-light);
+  stroke-width: 5;
+  stroke-linecap: round;
+}
+
+/* The icon's drawing, its lines a little heavier at this size. */
+.seal-stamp { color: var(--wax-line); }
+.seal-stamp [stroke-width='2'] { stroke-width: 2.6; }
+.seal-stamp [stroke-width='1.1'] { stroke-width: 1.4; }
 
 /* The drifting pattern of the preview, the Select button and each tile: a shape repeated on a 32px
    grid in a darker tone of its ground, inside a layer that clips it (the flag and tags hang over
@@ -1318,7 +1434,7 @@ canvas {
 .team-card:nth-child(3) { transform: rotate(-2deg); }
 .team-card:nth-child(4) { transform: rotate(1.5deg); }
 
-/* The mask this Hunter wears: all Hunters are drawn in one colour, so this is who they are. */
+/* The mask this Hunter wears, on their colour. */
 .team-icon {
   flex-shrink: 0;
   display: block;
@@ -1338,6 +1454,11 @@ canvas {
   font-family: var(--alfa);
   font-size: 14px;
   line-height: 1;
+  color: var(--guest-on-ink);
+}
+
+.team-card.you .team-name {
+  color: var(--guest-on-cream);
 }
 
 .team-state {
@@ -1379,6 +1500,10 @@ canvas {
 .team-card.down .team-icon {
   filter: grayscale(1);
   opacity: 0.7;
+}
+
+.team-card.down .team-name {
+  color: inherit;
 }
 
 .team-card.down .team-state {

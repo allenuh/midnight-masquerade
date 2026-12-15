@@ -18,6 +18,7 @@ import {
 import { createTransition } from './transition.js';
 import { createMaskPicker } from './mask-picker.js';
 import { createMaskPreview } from './mask-preview.js';
+import { saveColour, savedColour } from './colours.js';
 import { saveMask, savedMask } from './masks.js';
 import { MASK_IDS, seatMask, type MaskId } from '../shared/masks.js';
 import { warmUpMap } from './warm-up-map.js';
@@ -192,10 +193,11 @@ function start(
   const hud = createHud();
   const roleReveal = createRoleReveal();
   const result = createResult();
-  // Wearing a mask: remembered on this device for the next room, and asked of the server now.
-  const maskPicker = createMaskPicker(maskPreview, (mask) => void loadMaskModel(mask).catch(() => {}), (mask) => {
+  // A new mask or colour: remembered on this device for the next room, and asked of the server now.
+  const maskPicker = createMaskPicker(maskPreview, (mask) => void loadMaskModel(mask).catch(() => {}), ({ mask, colour }) => {
     saveMask(mask);
-    send({ type: 'mask', mask });
+    saveColour(colour);
+    send({ type: 'look', mask, colour });
   });
   // The result overlay comes first; the Gazette only once a player asks for it.
   let gazetteOpen = false;
@@ -243,7 +245,7 @@ function start(
 
   function joinRoom(code: string): void {
     const normalized = code.trim().toUpperCase();
-    if (normalized) send({ type: 'join', code: normalized, mask: savedMask() });
+    if (normalized) send({ type: 'join', code: normalized, mask: savedMask(), colour: savedColour() });
   }
 
   // The between-round tuning table, one row per tunable from the shared table: the
@@ -389,14 +391,14 @@ function start(
     if (room) {
       setRoomCode(roomText, room.code);
       inviteLink.value = `${location.origin}${location.pathname}?room=${room.code}`;
-      const guests = `${room.players}:${room.dummies}:${room.seat}:${room.masks.join()}`;
+      const guests = `${room.players}:${room.dummies}:${room.seat}:${room.masks.join()}:${room.colours.join()}`;
       if (guestList.dataset.guests !== guests) {
-        // Redrawing replaces the row with the focused Change mask button: put focus back on the new one.
-        const hadFocus = document.activeElement?.id === 'change-mask';
+        // Redrawing replaces the row with the focused Change look button: put focus back on the new one.
+        const hadFocus = document.activeElement?.id === 'change-look';
         guestList.dataset.guests = guests;
         const shownRoom = room;
         renderGuests(guestList, room, PLAYER_COUNT, () => maskPicker.show(shownRoom));
-        if (hadFocus) element('#change-mask').focus();
+        if (hadFocus) element('#change-look').focus();
       }
       // The masks the round will need, fetched while the guests gather.
       for (const mask of room.masks) void loadMaskModel(mask).catch(() => {});
@@ -619,7 +621,7 @@ function start(
     if (document.hidden) releaseInput();
   });
 
-  createButton.addEventListener('click', () => send({ type: 'create', mask: savedMask() }));
+  createButton.addEventListener('click', () => send({ type: 'create', mask: savedMask(), colour: savedColour() }));
   joinForm.addEventListener('submit', (event) => {
     event.preventDefault();
     joinRoom(codeInput.value);

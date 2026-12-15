@@ -22,6 +22,8 @@ const FRAME = { HEIGHT: 1.0942, WIDTH: 0.8953, TARGET_Y: 1.2897, YAW: 38, PITCH:
 // line too thin for the screen's pixels to draw unbroken.
 const OUTLINE = 0.0055;
 const OUTLINE_MIN_SCALE = 0.3;
+// The rim of the guest's colour outside it, as wide on every part.
+const RIM = 0.018;
 const HUNTER_COLOR = '#dddfdb';
 // Degrees: a drag across the whole portrait, how far it tilts, and one press of an arrow key.
 const TURN_PER_WIDTH = 200;
@@ -40,8 +42,9 @@ export type MaskPreview = {
   // Builds a mask's portrait from its loaded model and draws it once where nobody sees it, so its
   // shaders are compiled and its texture is uploaded before it is wanted.
   prepare(mask: MaskId, model: Object3D): void;
-  // Shows `mask` now, or its still picture until its model has loaded.
-  show(mask: MaskId): void;
+  // Shows `mask` now, or its still picture until its model has loaded, rimmed in `rim`. (The still's rim
+  // is style.css's.)
+  show(mask: MaskId, rim: string): void;
   // Back to the opening angle, measured afresh. Call once the portrait is on the page.
   open(): void;
   close(): void;
@@ -122,15 +125,19 @@ export function createMaskPreview(
   const camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 20);
   const target = new Vector3(0, FRAME.TARGET_Y, 0);
   const outline = new MeshBasicMaterial({ color: '#000000', side: BackSide });
+  // Drawn first and leaving no depth, so everything else covers it and only the silhouette's edge shows.
+  const rim = new MeshBasicMaterial({ side: BackSide, depthWrite: false });
 
   // The whole model in as few draws as it has pictures: one for all its plain parts, one for each
-  // textured part and one for all the outlines.
+  // textured part, one for all the outlines and one for the rim.
   function portrait(model: Object3D): Group {
     const group = new Group();
     const plain: BufferGeometry[] = [];
     const hulls: BufferGeometry[] = [];
+    const rims: BufferGeometry[] = [];
     for (const { geometry, material, scale } of parts(model)) {
       if (scale >= OUTLINE_MIN_SCALE) hulls.push(hullOf(geometry, OUTLINE * scale));
+      rims.push(hullOf(geometry, RIM));
       if (material.emissiveMap) {
         group.add(new Mesh(geometry, new MeshBasicMaterial({ map: material.emissiveMap, side: DoubleSide })));
       } else {
@@ -139,6 +146,9 @@ export function createMaskPreview(
     }
     if (plain.length > 0) group.add(new Mesh(mergeGeometries(plain), new MeshBasicMaterial({ color: HUNTER_COLOR, side: DoubleSide })));
     group.add(new Mesh(mergeGeometries(hulls), outline));
+    const rimMesh = new Mesh(mergeGeometries(rims), rim);
+    rimMesh.renderOrder = -1;
+    group.add(rimMesh);
     return group;
   }
   scene.add(portrait(hunter));
@@ -299,11 +309,13 @@ export function createMaskPreview(
 
   return {
     prepare,
-    show(mask) {
+    show(mask, rimColour) {
       wanted = mask;
+      const before = rim.color.getHex();
+      const recoloured = rim.color.set(rimColour).getHex() !== before;
       const group = masks.get(mask);
       if (group) {
-        if (shown !== group || !stage.classList.contains('modelled')) reveal(group);
+        if (recoloured || shown !== group || !stage.classList.contains('modelled')) reveal(group);
         return;
       }
       stage.classList.remove('modelled');

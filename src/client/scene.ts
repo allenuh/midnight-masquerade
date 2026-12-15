@@ -45,6 +45,7 @@ import type { MaskId } from '../shared/masks.js';
 import type { HunterId, Position, ServerMessage } from '../shared/protocol.js';
 import { wallDistance } from '../shared/raycast.js';
 import { cameraFor } from './camera-config.js';
+import { COLOURS } from './colours.js';
 import { maskModelUrl } from './masks.js';
 import { EXORCISM, exorcismFrame } from './exorcism.js';
 import { createFear, hunterFear, previewInput } from './fear.js';
@@ -54,9 +55,9 @@ import { buildProps, type PropModels } from './props.js';
 import { buildSurfaceMeshes, setPixelTextures, type SurfaceTextures } from './surface-meshes.js';
 import {
   BATTERY_LIGHT, BATTERY_LIGHT_REACH, BATTERY_LIGHT_RAYS, BATTERY_LIGHT_UNIFORMS, BATTERY_SPAWN, FIRE_LIGHT, FIRE_LIGHT_RAYS, FIRE_LIGHT_REACH,
-  FIRE_LIGHT_UNIFORMS, FLASHLIGHT, MAX_BATTERY_LIGHTS, OUTLINE_MATERIAL, POOL_RAYS, POOL_UNIFORMS, SHADING, VFX, VFX_UNIFORMS, BATTERY_BODY_UNIFORMS, MOTE_COUNT, MOTE_PIXELS,
+  FIRE_LIGHT_UNIFORMS, FLASHLIGHT, HUNTER_RENDER_ORDER, MAX_BATTERY_LIGHTS, OUTLINE_MATERIAL, POOL_RAYS, POOL_UNIFORMS, RIM_RENDER_ORDER, SHADING, VFX, VFX_UNIFORMS, BATTERY_BODY_UNIFORMS, MOTE_COUNT, MOTE_PIXELS,
   batteryChargeFlash, batterySpawnPose, createBatteryMaterial, createBeamMaterial, createBlobShadowMaterial, createGlowMaterial,
-  createHaloMaterial, createMoteMaterial, createOutlineMaterial, ditheredBody, syncVfxUniforms,
+  createHaloMaterial, createMoteMaterial, createOutlineMaterial, createRimMaterial, ditheredBody, syncVfxUniforms,
 } from './vfx.js';
 
 type Snapshot = Extract<ServerMessage, { type: 'snapshot' }>;
@@ -338,6 +339,21 @@ function addOutlineHulls(meshes: Mesh[]): void {
   }
 }
 
+// Gives a Hunter's model, or the mask on it, a rim (vfx.ts) on every part that has an outline hull.
+function addRim(model: Object3D, material: ShaderMaterial): void {
+  const hulls: Mesh[] = [];
+  model.traverse((object) => {
+    if (!(object instanceof Mesh)) return;
+    object.renderOrder = HUNTER_RENDER_ORDER;
+    if (object.material === OUTLINE_MATERIAL) hulls.push(object);
+  });
+  for (const hull of hulls) {
+    const rim = new Mesh(hull.geometry, material);
+    rim.renderOrder = RIM_RENDER_ORDER;
+    hull.parent!.add(rim);
+  }
+}
+
 // An angle wrapped into -pi..pi.
 function wrapAngle(angle: number): number {
   return Math.atan2(Math.sin(angle), Math.cos(angle));
@@ -541,7 +557,7 @@ export function createScene(
   // points along local +X. Inside it, `pose` is at the feet: it tips over when the Hunter
   // is down. One set per Hunter slot, created on demand.
   type HunterMesh = {
-    group: Group; pose: Group; model: Object3D; material: MeshStandardMaterial; mask: MaskId | null; maskObject: Object3D | null;
+    group: Group; pose: Group; model: Object3D; material: MeshStandardMaterial; rim: ShaderMaterial; mask: MaskId | null; maskObject: Object3D | null;
     mixer: AnimationMixer; walk: AnimationAction; walkWeight: number; moving: boolean; lastPosition: Position | null;
     fan: Mesh; fanMaterial: MeshBasicMaterial; fanPositions: Float32Array; fanGeometry: BufferGeometry;
     beam: Mesh; beamMaterial: ShaderMaterial; glow: Mesh; shadow: Mesh;
@@ -566,6 +582,8 @@ export function createScene(
     model.traverse((object) => {
       if (object instanceof Mesh && object.material === hunterModel.bodyMaterial) object.material = material;
     });
+    const rim = createRimMaterial();
+    addRim(model, rim);
     const mixer = new AnimationMixer(model);
     const walk = mixer.clipAction(hunterModel.walk);
     walk.setEffectiveWeight(0).play();
@@ -603,7 +621,7 @@ export function createScene(
     group.add(glow);
 
     const mesh: HunterMesh = {
-      group, pose, model, material, mask: null, maskObject: null, mixer, walk, walkWeight: 0, moving: false, lastPosition: null,
+      group, pose, model, material, rim, mask: null, maskObject: null, mixer, walk, walkWeight: 0, moving: false, lastPosition: null,
       fan, fanMaterial: flatFan, fanPositions, fanGeometry, beam, beamMaterial, glow, shadow,
     };
     hunters.set(id, mesh);
@@ -816,6 +834,7 @@ export function createScene(
     }
     if (mesh.maskObject) mesh.model.remove(mesh.maskObject);
     mesh.maskObject = cloneModel(model);
+    addRim(mesh.maskObject, mesh.rim);
     mesh.model.add(mesh.maskObject);
     mesh.mask = mask;
   }
@@ -939,6 +958,9 @@ export function createScene(
       mesh.group.visible = true;
       wearMask(mesh, view.mask);
       if (mesh.maskObject) mesh.maskObject.visible = VFX.masks;
+      mesh.rim.visible = VFX.guestRims;
+      mesh.rim.uniforms.vfxOutlineWidth.value = SHADING.RIM_WIDTH;
+      mesh.rim.uniforms.vfxOutlineColor.value.set(COLOURS[view.colour].base);
       mesh.group.position.set(view.position.x, view.position.y, view.position.z);
       // A positive rotation about Y turns local +X toward -Z; the facing angle runs +X toward +Z.
       mesh.group.rotation.y = -view.facing;

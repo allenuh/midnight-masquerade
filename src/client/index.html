@@ -76,9 +76,10 @@
         </div>
 
         <!-- The mask picker (mask-picker.ts), over the room: every mask as a tile, the chosen one
-             to turn by dragging (mask-preview.ts), and the button to wear it. -->
+             to turn by dragging (mask-preview.ts), a wax seal for every colour (seals.ts), and the
+             button to wear the two. -->
         <div id="mask-picker" hidden>
-          <section class="picker-card" role="dialog" aria-modal="true" aria-label="Masks">
+          <section class="picker-card" role="dialog" aria-modal="true" aria-label="Mask and colour">
             <button id="picker-close" type="button"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4l12 12M16 4L4 16" /></svg><span>CLOSE</span></button>
             <div class="picker-side">
               <div id="picker-preview" class="picker-preview">
@@ -86,14 +87,16 @@
                 <img id="picker-view" alt="" draggable="false" />
                 <canvas id="picker-model" aria-hidden="true"></canvas>
                 <svg class="icon picker-hint" viewBox="0 0 32 20" aria-hidden="true"><path d="M9 14.5C4.8 13.6 2 12 2 10c0-3.3 6.3-6 14-6s14 2.7 14 6c0 2-2.8 3.6-7 4.5M13 10.5L8.5 14.5 13 18.5" /></svg>
-                <span id="picker-flag" hidden></span>
               </div>
               <div class="picker-plate">
                 <h2 id="picker-name"></h2>
                 <button id="picker-wear" type="button">Select</button>
               </div>
             </div>
-            <div id="picker-tiles"></div>
+            <div class="picker-choices">
+              <div id="picker-tiles"></div>
+              <div id="picker-seals" role="group" aria-label="Colour"></div>
+            </div>
           </section>
         </div>
 
@@ -103,7 +106,7 @@
 
     <main id="arena-container" hidden>
       <div id="arena-view">
-        <canvas id="arena" aria-label="3D hunt arena. Hunters: figures with flashlight cones, your own in white. Creature: a hooded, skull-faced wraith, visible to Hunters only while lit or sprinting. Glowing blue and orange JohnBattery cans: battery pickups."></canvas>
+        <canvas id="arena" aria-label="3D hunt arena. Hunters: figures with flashlight cones, each rimmed in its guest's colour, your own in white. Creature: a hooded, skull-faced wraith, visible to Hunters only while lit or sprinting. Glowing blue and orange JohnBattery cans: battery pickups."></canvas>
         <!-- Everything over the game, laid out 1440 wide and scaled to the arena by main.ts. -->
         <div id="hud-layer">
           <div id="game-hud">
@@ -235,6 +238,7 @@
           <label><input type="checkbox" data-vfx="sparkles" /> sparkles</label>
           <label><input type="checkbox" data-vfx="fire" /> fire</label>
           <label><input type="checkbox" data-vfx="masks" /> masks</label>
+          <label><input type="checkbox" data-vfx="guestRims" /> guest rims</label>
         </div>
       </details>
       <div id="look-sections"></div>

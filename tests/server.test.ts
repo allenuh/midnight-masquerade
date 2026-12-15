@@ -28,6 +28,7 @@ type Message = {
   maps?: { id: string; name: string }[];
   mapId?: string;
   masks?: string[];
+  colours?: string[];
   dummies?: number;
   map?: unknown;
   role?: 'hunter' | 'creature';
@@ -185,8 +186,8 @@ test('real sockets run the room flow: codes, joins, private roles, hidden payloa
     const { maps: _maps, tuning: _tuning, dummies: _dummies, ...rest } = message;
     return rest;
   };
-  // Every guest arrives in the Classic of their seat: the host the Hare.
-  assert.deepEqual(roomOf(created), { type: 'room', code: created.code, players: 1, host: true, seat: 0, notice: null, mapId: 'test-arena', masks: ['hare_a'] });
+  // Every guest arrives in the Classic and the colour of their seat: the host the Hare, yellow.
+  assert.deepEqual(roomOf(created), { type: 'room', code: created.code, players: 1, host: true, seat: 0, notice: null, mapId: 'test-arena', masks: ['hare_a'], colours: ['yellow'] });
   // The full map arrived before the room message: the client builds its scene from it.
   const mapMessage = host.messages.find((message) => message.type === 'map');
   assert.ok(mapMessage && typeof mapMessage.map === 'object', 'the room map is sent on create');
@@ -200,8 +201,8 @@ test('real sockets run the room flow: codes, joins, private roles, hidden payloa
   assert.deepEqual(await second.waitFor((message) => message.type === 'error'), { type: 'error', reason: 'not-found' });
   second.send({ type: 'join', code: code.toLowerCase() });
   // `seat` is each member's own place in the join order.
-  assert.deepEqual(roomOf(await second.waitFor((message) => message.type === 'room')), { type: 'room', code, players: 2, host: false, seat: 1, notice: null, mapId: 'test-arena', masks: ['hare_a', 'fox_a'] });
-  assert.deepEqual(roomOf(await host.waitFor((message) => message.type === 'room' && message.players === 2)), { type: 'room', code, players: 2, host: true, seat: 0, notice: null, mapId: 'test-arena', masks: ['hare_a', 'fox_a'] });
+  assert.deepEqual(roomOf(await second.waitFor((message) => message.type === 'room')), { type: 'room', code, players: 2, host: false, seat: 1, notice: null, mapId: 'test-arena', masks: ['hare_a', 'fox_a'], colours: ['yellow', 'orange'] });
+  assert.deepEqual(roomOf(await host.waitFor((message) => message.type === 'room' && message.players === 2)), { type: 'room', code, players: 2, host: true, seat: 0, notice: null, mapId: 'test-arena', masks: ['hare_a', 'fox_a'], colours: ['yellow', 'orange'] });
 
   // Starting needs a full room: nothing happens with two players.
   const earlyStart = host.messages.length;
@@ -312,11 +313,12 @@ test('real sockets run the room flow: codes, joins, private roles, hidden payloa
   await leaver.close();
   await Promise.all(remaining.map((peer, index) => peer.waitFor((message) => message.type === 'room', leaveStart[index])));
   // The seats close up behind the one who left.
-  // Everyone keeps the mask they wore.
+  // Everyone keeps the mask and colour they had.
   const leftMasks = ['hare_a', 'fox_a', 'owl_a', 'stag_a', 'lamb_a'].filter((_, seat) => players[seat] !== leaver);
+  const leftColours = ['yellow', 'orange', 'powder', 'teal', 'pink'].filter((_, seat) => players[seat] !== leaver);
   for (const [seat, peer] of remaining.entries()) {
     const notice = peer.latest()!;
-    assert.deepEqual(roomOf(notice), { type: 'room', code, players: PLAYER_COUNT - 1, host: peer === host, seat, notice: 'disconnected', mapId: 'test-arena', masks: leftMasks });
+    assert.deepEqual(roomOf(notice), { type: 'room', code, players: PLAYER_COUNT - 1, host: peer === host, seat, notice: 'disconnected', mapId: 'test-arena', masks: leftMasks, colours: leftColours });
   }
   await sleep(200);
   for (const peer of remaining) assert.equal(peer.latest()!.type, 'room', 'no snapshots without a round');
@@ -648,30 +650,65 @@ test('guests choose masks in the lobby: the device\'s last choice if free, else 
   assert.deepEqual((await third.waitFor((message) => message.type === 'room')).masks, ['stag_c', 'fox_a', 'owl_a']);
 
   // Changing: everyone hears it, and the same animal in another style is fine.
-  second.send({ type: 'mask', mask: 'stag_b' });
+  second.send({ type: 'look', mask: 'stag_b', colour: 'orange' });
   await Promise.all([host, second, third].map((peer) => peer.waitFor((message) => message.type === 'room' && message.masks?.join() === 'stag_c,stag_b,owl_a')));
 
   // A mask another guest wears, or no mask at all, changes nothing.
   await sleep(100);
   const refusedStart = [host, second, third].map((peer) => peer.messages.length);
-  third.send({ type: 'mask', mask: 'stag_b' });
-  third.send({ type: 'mask', mask: 'nope' });
-  third.send({ type: 'mask', mask: 'owl_b', extra: 1 });
+  third.send({ type: 'look', mask: 'stag_b', colour: 'powder' });
+  third.send({ type: 'look', mask: 'nope', colour: 'powder' });
+  third.send({ type: 'look', mask: 'owl_b' });
+  third.send({ type: 'look', mask: 'owl_b', colour: 'powder', extra: 1 });
   await sleep(300);
   for (const [index, peer] of [host, second, third].entries()) assert.equal(peer.messages.length, refusedStart[index]);
 
   // A guest who leaves frees their mask; a seat's Classic taken by another goes to the first free Classic.
   const fourth = await connect();
-  host.send({ type: 'mask', mask: 'stag_a' });
+  host.send({ type: 'look', mask: 'stag_a', colour: 'yellow' });
   await host.waitFor((message) => message.type === 'room' && message.masks?.[0] === 'stag_a');
   fourth.send({ type: 'join', code });
   assert.deepEqual((await fourth.waitFor((message) => message.type === 'room')).masks, ['stag_a', 'stag_b', 'owl_a', 'hare_a']);
 });
 
-test('the masks chosen in the lobby are worn through the round, and cannot change during it', { timeout: 30_000 }, async (t) => {
+test('guests choose colours in the lobby with their masks: never one another guest has', { timeout: 30_000 }, async (t) => {
+  const { connect } = await startServer(t);
+  const host = await connect();
+  host.send({ type: 'create', colour: 'purple' });
+  const created = await host.waitFor((message) => message.type === 'room');
+  assert.deepEqual(created.colours, ['purple']);
+  const code = created.code!;
+
+  // A colour the host has, or no colour at all, gets the seat's.
+  const second = await connect();
+  second.send({ type: 'join', code, colour: 'purple' });
+  assert.deepEqual((await second.waitFor((message) => message.type === 'room')).colours, ['purple', 'orange']);
+  const third = await connect();
+  third.send({ type: 'join', code, colour: 'beige' });
+  assert.deepEqual((await third.waitFor((message) => message.type === 'room')).colours, ['purple', 'orange', 'powder']);
+
+  // The colour alone may change, and everyone hears it.
+  second.send({ type: 'look', mask: 'fox_a', colour: 'green' });
+  await Promise.all([host, second, third].map((peer) => peer.waitFor((message) => message.type === 'room' && message.colours?.join() === 'purple,green,powder')));
+
+  // A taken colour refuses the whole look, its free mask too; so does anything that is no colour.
+  await sleep(100);
+  const refusedStart = [host, second, third].map((peer) => peer.messages.length);
+  third.send({ type: 'look', mask: 'lamb_c', colour: 'green' });
+  third.send({ type: 'look', mask: 'lamb_c', colour: 'beige' });
+  await sleep(300);
+  for (const [index, peer] of [host, second, third].entries()) assert.equal(peer.messages.length, refusedStart[index]);
+
+  // The colour given up is free again.
+  third.send({ type: 'look', mask: 'lamb_c', colour: 'orange' });
+  const changed = await host.waitFor((message) => message.type === 'room' && message.colours?.[2] === 'orange');
+  assert.deepEqual(changed.masks, ['hare_a', 'fox_a', 'lamb_c']);
+});
+
+test('the masks and colours chosen in the lobby are worn through the round, and cannot change during it', { timeout: 30_000 }, async (t) => {
   const { connect } = await startServer(t);
   const { host, guests, players } = await fillRoom(connect);
-  guests[0].send({ type: 'mask', mask: 'lamb_c' });
+  guests[0].send({ type: 'look', mask: 'lamb_c', colour: 'purple' });
   await host.waitFor((message) => message.type === 'room' && message.masks?.[1] === 'lamb_c');
   host.send({ type: 'start' });
   const running = await Promise.all(players.map((peer) => peer.waitFor((message) => message.roundState === 'running', 0, 10_000)));
@@ -680,11 +717,13 @@ test('the masks chosen in the lobby are worn through the round, and cannot chang
   assert.equal(new Set(worn).size, 4, 'no two Hunters share a mask');
   for (const mask of worn) assert.ok(['hare_a', 'lamb_c', 'owl_a', 'stag_a', 'lamb_a'].includes(mask));
   for (const message of running) assert.deepEqual(message.hunters!.map((hunter) => hunter.mask), worn, 'everyone sees the same masks');
+  const colourOf: Record<string, string> = { hare_a: 'yellow', lamb_c: 'purple', owl_a: 'powder', stag_a: 'teal', lamb_a: 'pink' };
+  for (const message of running) assert.deepEqual(message.hunters!.map((hunter) => hunter.colour), worn.map((mask) => colourOf[mask]), 'each in its guest\'s colour');
 
   const before = host.messages.length;
-  host.send({ type: 'mask', mask: 'fox_b' });
+  host.send({ type: 'look', mask: 'fox_b', colour: 'red' });
   await sleep(300);
-  assert.ok(host.messages.slice(before).every((message) => message.type === 'snapshot'), 'no mask change mid-round');
+  assert.ok(host.messages.slice(before).every((message) => message.type === 'snapshot'), 'no change of look mid-round');
 });
 
 // DEBUG-ROOM
@@ -696,11 +735,13 @@ test('a test lobby seats dummies in its empty seats, and a guest who joins takes
   assert.equal(created.players, 1);
   assert.equal(created.dummies, 4);
   assert.deepEqual(created.masks, ['stag_c', 'fox_a', 'owl_a', 'stag_a', 'lamb_a']);
+  assert.deepEqual(created.colours, ['yellow', 'orange', 'powder', 'teal', 'pink']);
 
-  // The guest asks for a dummy's mask and gets it; the dummies move along.
+  // The guest asks for a dummy's mask and colour and gets them; the dummies move along.
   const guest = await connect();
-  guest.send({ type: 'join', code: created.code, mask: 'owl_a' });
+  guest.send({ type: 'join', code: created.code, mask: 'owl_a', colour: 'teal' });
   const joined = await guest.waitFor((message) => message.type === 'room');
   assert.deepEqual([joined.players, joined.dummies, joined.seat], [2, 3, 1]);
   assert.deepEqual(joined.masks, ['stag_c', 'owl_a', 'hare_a', 'stag_a', 'lamb_a']);
+  assert.deepEqual(joined.colours, ['yellow', 'teal', 'powder', 'orange', 'pink']);
 });

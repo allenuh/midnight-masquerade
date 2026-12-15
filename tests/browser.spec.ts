@@ -15,7 +15,7 @@ const HUNTER_KEYS = [
   'type', 'role', 'roundId', 'roundState', 'result', 'hunters', 'timeRemaining', 'pickups',
   'self', 'proximity', 'dread', 'creatureHp',
 ].sort();
-const HUNTER_VIEW_KEYS = ['id', 'mask', 'position', 'facing', 'light', 'battery', 'down', 'revive'].sort();
+const HUNTER_VIEW_KEYS = ['id', 'mask', 'colour', 'position', 'facing', 'light', 'battery', 'down', 'revive'].sort();
 const PLAYER_COUNT = GAMEPLAY.players.hunters + 1;
 const groundedY = GAMEPLAY.arena.floorY + GAMEPLAY.playerRadius;
 const MAX_BATTERY = GAMEPLAY.battery.max;
@@ -73,20 +73,22 @@ type Player = { page: Page; network: Network };
 // that grey but are only a few pixels across, so a charcoal pixel counts only inside a solid
 // 5x5 patch of it), or the ember orange-red it glows while burning. Only meaningful while no
 // text overlay covers the arena. The HUD's paper colours would count too, so it is hidden for the
-// screenshot, and so are the Hunters' masks (the debug menu's VFX toggle): the fox, hare, stag and
-// gilt ones are the burning Creature's orange-browns.
+// screenshot, and so are the Hunters' masks and rims (the debug menu's VFX toggles): the fox, hare,
+// stag and gilt masks are the burning Creature's orange-browns, and the rims any guest's colour.
 async function visiblePlayerColors(page: Page) {
-  const showMasks = (shown: boolean) => page.locator('#vfx input[data-vfx="masks"]').evaluate((toggle, on) => {
-    (toggle as HTMLInputElement).checked = on;
-    toggle.dispatchEvent(new Event('change'));
+  const showLooks = (shown: boolean) => page.locator('#vfx').evaluate((section, on) => {
+    for (const toggle of section.querySelectorAll<HTMLInputElement>('input[data-vfx="masks"], input[data-vfx="guestRims"]')) {
+      toggle.checked = on;
+      toggle.dispatchEvent(new Event('change'));
+    }
   }, shown);
-  await showMasks(false);
+  await showLooks(false);
   await page.locator('#hud-layer').evaluate((layer) => { (layer as HTMLElement).style.visibility = 'hidden'; });
   // A frame drawn without them.
   await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
   const screenshot = await page.locator('#arena').screenshot();
   await page.locator('#hud-layer').evaluate((layer) => { (layer as HTMLElement).style.visibility = ''; });
-  await showMasks(true);
+  await showLooks(true);
   return page.evaluate(async (base64) => {
     const image = new Image();
     image.src = `data:image/png;base64,${base64}`;
@@ -351,7 +353,7 @@ test('five players fill a room, receive private roles, move, see only permitted 
     await expect(host.page.locator('#players')).toHaveText(`1 / ${PLAYER_COUNT}`);
     await expect(host.page.locator('#waiting')).toBeHidden();
     // Each guest arrives in their seat's Classic: the host the Hare.
-    await expect(host.page.locator('#guest-list li')).toHaveText(['Guest 1HOST (YOU)The HareCHANGE MASK', 'WAITING', 'WAITING', 'WAITING', 'WAITING']);
+    await expect(host.page.locator('#guest-list li')).toHaveText(['Guest 1HOST (YOU)The HareCHANGE LOOK', 'WAITING', 'WAITING', 'WAITING', 'WAITING']);
     await expect(host.page.locator('#start')).toBeVisible();
     await expect(host.page.locator('#start')).toBeDisabled();
     await expect(host.page.locator('#arena-container')).toBeHidden();
@@ -365,13 +367,13 @@ test('five players fill a room, receive private roles, move, see only permitted 
     await second.page.getByRole('button', { name: 'Join' }).click();
     await expect(second.page.locator('#room')).toHaveText(code);
     await expect(second.page.locator('#players')).toHaveText(`2 / ${PLAYER_COUNT}`);
-    await expect(second.page.locator('#guest-list li').nth(1)).toHaveText('Guest 2(YOU)The FoxCHANGE MASK');
+    await expect(second.page.locator('#guest-list li').nth(1)).toHaveText('Guest 2(YOU)The FoxCHANGE LOOK');
     await expect(second.page.locator('#start')).toBeHidden();
     await expect(host.page.locator('#players')).toHaveText(`2 / ${PLAYER_COUNT}`);
     await expect(host.page.locator('#guest-list li').nth(1)).toHaveText('Guest 2The FoxARRIVED');
 
     // The mask picker: the host's mask can be looked at but not worn; another can, and everyone sees it.
-    await second.page.locator('#change-mask').click();
+    await second.page.locator('#change-look').click();
     await expect(second.page.locator('#mask-picker')).toBeVisible();
     await expect(second.page.locator('#picker-wear')).toHaveText('SELECTED');
     await second.page.getByRole('button', { name: 'The Hare, mask 1 of 3, worn by guest 1' }).click();
@@ -392,7 +394,14 @@ test('five players fill a room, receive private roles, move, see only permitted 
     await second.page.mouse.up();
     await expect(portrait).not.toHaveAttribute('aria-valuenow', '38');
     await expect(second.page.locator('#mask-picker')).toBeVisible();
+    // The colours: the host's cannot be chosen, another can, and Select takes it along with the mask.
+    const seal = (label: string) => second.page.locator('#picker-seals').getByRole('button', { name: label, exact: true });
+    await expect(seal('Yellow, taken by guest 1')).toBeDisabled();
+    await expect(seal('Orange, yours')).toHaveAttribute('aria-pressed', 'true');
+    await seal('Purple').click();
+    await expect(seal('Purple')).toHaveAttribute('aria-pressed', 'true');
     await second.page.locator('#picker-wear').click();
+    await expect(seal('Purple, yours')).toBeVisible();
     // Selecting keeps the picker open, the button now saying so; Escape still closes it.
     await expect(second.page.locator('#picker-wear')).toHaveText('SELECTED');
     await expect(second.page.locator('#picker-wear')).toBeDisabled();
@@ -401,6 +410,8 @@ test('five players fill a room, receive private roles, move, see only permitted 
     await expect(second.page.locator('#mask-picker')).toBeHidden();
     await expect(host.page.locator('#guest-list li').nth(1)).toHaveText('Guest 2The LambARRIVED');
     expect(await second.page.evaluate(() => localStorage.getItem('mask'))).toBe('lamb_b');
+    expect(await second.page.evaluate(() => localStorage.getItem('colour'))).toBe('purple');
+    await expect(host.page.locator('#guest-list li').nth(1).locator('.guest-name')).toHaveCSS('color', 'rgb(167, 125, 210)');
 
     for (const guest of players.slice(2)) {
       await guest.page.goto(`/?room=${code}`);

@@ -3,9 +3,11 @@
 // Everything here only draws what main.ts hands it; no rule or state lives in this module.
 import { flashlightStage } from '../shared/flashlight.js';
 import { GAMEPLAY } from '../shared/gameplay-config.js';
+import type { ColourId } from '../shared/colours.js';
 import { maskName, type MaskId } from '../shared/masks.js';
 import type { HunterId, RoomMessage, RoundResult, ServerMessage } from '../shared/protocol.js';
 import type { Tuning } from '../shared/tuning.js';
+import { dress } from './colours.js';
 import { maskIconUrl } from './masks.js';
 import { TRANSITION } from './transition.js';
 
@@ -160,15 +162,17 @@ export function setRoomCode(target: HTMLElement, code: string): void {
 }
 
 // The guest list: the seats filled so far in join order (the host is always the first), each with
-// the mask its guest wears, then the empty seats. This client's own row has the button that opens
-// the mask picker (`onChangeMask`).
-export function renderGuests(list: HTMLElement, room: RoomMessage, seats: number, onChangeMask: () => void): void {
+// the mask its guest wears and their name in their colour, then the empty seats. This client's own
+// row has the button that opens the picker (`onChangeLook`).
+export function renderGuests(list: HTMLElement, room: RoomMessage, seats: number, onChangeLook: () => void): void {
   const rows: HTMLLIElement[] = [];
   for (let seat = 0; seat < seats; seat++) {
     const row = document.createElement('li');
     const state = document.createElement('span');
     state.className = 'guest-state';
     const mask = room.masks[seat];
+    const colour = room.colours[seat];
+    if (mask && colour) dress(row, colour);
     if (seat < room.players && mask) {
       const you = seat === room.seat;
       row.className = you ? 'guest you' : 'guest';
@@ -190,14 +194,14 @@ export function renderGuests(list: HTMLElement, room: RoomMessage, seats: number
       animal.className = 'guest-mask';
       animal.textContent = maskName(mask);
       text.append(nameLine, animal);
-      row.append(maskImage(mask, 'guest-icon'), text);
+      row.append(maskImage(mask, colour, 'guest-icon'), text);
       if (you) {
         const change = document.createElement('button');
         change.type = 'button';
-        change.id = 'change-mask';
+        change.id = 'change-look';
         change.setAttribute('aria-haspopup', 'dialog');
-        change.append(maskIcon('mask'), 'CHANGE MASK');
-        change.addEventListener('click', onChangeMask);
+        change.append(maskIcon('mask'), 'CHANGE LOOK');
+        change.addEventListener('click', onChangeLook);
         row.append(change);
       } else {
         state.textContent = seat === 0 ? 'HOST' : 'ARRIVED';
@@ -216,7 +220,7 @@ export function renderGuests(list: HTMLElement, room: RoomMessage, seats: number
       animal.textContent = maskName(mask);
       text.append(name, animal);
       state.textContent = 'DUMMY';
-      row.append(maskImage(mask, 'guest-icon'), text, state);
+      row.append(maskImage(mask, colour, 'guest-icon'), text, state);
     } else {
       row.className = 'guest empty';
       const slot = document.createElement('span');
@@ -232,11 +236,12 @@ export function renderGuests(list: HTMLElement, room: RoomMessage, seats: number
   list.replaceChildren(...rows);
 }
 
-// A mask's icon (art/mask_ui_assets.py), as a picture. Its name is always written beside it.
-export function maskImage(mask: MaskId, className: string): HTMLImageElement {
+// A mask's icon (art/mask_ui_assets.py) in its guest's colour, as a picture. Its name is always written
+// beside it.
+export function maskImage(mask: MaskId, colour: ColourId, className: string): HTMLImageElement {
   const image = document.createElement('img');
   image.className = className;
-  image.src = maskIconUrl(mask);
+  image.src = maskIconUrl(mask, colour);
   image.alt = '';
   image.width = image.height = 48;
   image.decoding = 'async';
@@ -288,7 +293,7 @@ export function createHud() {
   setTiles(element('#creature-title'), [THE_CREATURE]);
 
   // One card per Hunter, made once and restyled from each snapshot.
-  // Each shows the mask its Hunter wears: all Hunters share one colour, so the mask is who they are.
+  // Each shows the mask its Hunter wears, and its name in their colour: the two say who they are.
   const cards = new Map<HunterId, { card: HTMLElement; name: HTMLElement; state: HTMLElement; bar: HTMLElement; fill: HTMLElement; icon: HTMLImageElement }>();
   for (const id of ['H1', 'H2', 'H3', 'H4'] as const) {
     const card = document.createElement('div');
@@ -305,7 +310,7 @@ export function createHud() {
     const fill = document.createElement('div');
     bar.append(fill);
     text.append(name, state, bar);
-    const icon = maskImage('hare_a', 'team-icon');
+    const icon = maskImage('hare_a', 'yellow', 'team-icon');
     card.append(icon, text);
     teamCards.append(card);
     cards.set(id, { card, name, state, bar, fill, icon });
@@ -340,8 +345,12 @@ export function createHud() {
         bar.hidden = !hunter.down;
         bar.setAttribute('aria-label', `Revive progress ${percent} percent`);
         fill.style.width = `${percent}%`;
-        const iconUrl = maskIconUrl(hunter.mask);
-        if (icon.getAttribute('src') !== iconUrl) icon.src = iconUrl;
+        const look = `${hunter.mask}:${hunter.colour}`;
+        if (card.dataset.look !== look) {
+          card.dataset.look = look;
+          dress(card, hunter.colour);
+          icon.src = maskIconUrl(hunter.mask, hunter.colour);
+        }
       }
 
       const final = snapshot.roundState === 'running' && snapshot.timeRemaining <= GAMEPLAY.round.finalWarningSeconds;
@@ -544,11 +553,11 @@ export function createResult() {
       const flashlightLabel = document.createElement('dt');
       flashlightLabel.textContent = 'FLASHLIGHT';
       gazetteFlashlight.replaceChildren(flashlightLabel, ...(Object.entries(stats.flashlight) as [HunterId, number][]).map(([id, seconds]) => {
-        const mask = snapshot.hunters.find((hunter) => hunter.id === id)?.mask;
+        const worn = snapshot.hunters.find((hunter) => hunter.id === id);
         const entry = document.createElement('dd');
-        if (mask) {
-          entry.append(maskImage(mask, 'gazette-icon'));
-          entry.setAttribute('aria-label', `${maskName(mask)} ${Math.round(seconds)} seconds`);
+        if (worn) {
+          entry.append(maskImage(worn.mask, worn.colour, 'gazette-icon'));
+          entry.setAttribute('aria-label', `${maskName(worn.mask)} ${Math.round(seconds)} seconds`);
         } else {
           entry.append(`${id} `);
         }

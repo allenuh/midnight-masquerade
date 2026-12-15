@@ -29,7 +29,8 @@ import { TILE_SIZE } from '../shared/map/schema.js';
 // On the whole picture (post.ts): a soft bloom, and a night grade with a vignette. Under the
 // players and batteries: soft round blob shadows.
 // As a battery appears or is collected: a sparkle (particles.ts). On a burning Creature: flames,
-// and their flickering light on everything round it. On the Hunters: the masks their players wear.
+// and their flickering light on everything round it. On the Hunters: the masks their players wear, and the rims
+// in their colours.
 export const VFX = {
   outline: true,
   ditherShading: true,
@@ -44,6 +45,7 @@ export const VFX = {
   sparkles: true,
   fire: true,
   masks: true,
+  guestRims: true,
 };
 export type VfxKey = keyof typeof VFX;
 
@@ -53,7 +55,8 @@ export type VfxKey = keyof typeof VFX;
 
 // The Hunter and the Creature:
 // - OUTLINE_WIDTH: outline thickness as a fraction of the viewport height, so it reads the same at
-//   any resolution. The staggered Creature's outline is STAGGER_OUTLINE_COLOR and
+//   any resolution. RIM_WIDTH: the same for the rim of its guest's colour round each Hunter, measured
+//   from the body's edge, so what shows is the part beyond the outline. The staggered Creature's outline is STAGGER_OUTLINE_COLOR and
 //   STAGGER_OUTLINE_WIDTH thick, shown even with the outline toggled off.
 // - SHADOW_STRENGTH: the dithered shading's shadow tone as a multiple of the body colour.
 //   DITHER_START and DITHER_WIDTH: where the dithered edge between light and shadow sits on N·L,
@@ -62,6 +65,7 @@ export type VfxKey = keyof typeof VFX;
 //   (BLOB_SHADOW_OPACITY) and under the hovering Creature (CREATURE_BLOB_SHADOW_OPACITY).
 export const SHADING = {
   OUTLINE_WIDTH: 1 / 600,
+  RIM_WIDTH: 0.0042,
   STAGGER_OUTLINE_COLOR: '#ffffff',
   STAGGER_OUTLINE_WIDTH: 0.0012,
   SHADOW_STRENGTH: 0.55,
@@ -298,6 +302,17 @@ void main() {
 
 // The Hunters' outline, shared by all of them.
 export const OUTLINE_MATERIAL = createOutlineMaterial();
+
+// A Hunter's rim: a wider outline in its guest's colour, outside the black one. Each Hunter has its
+// own. It is drawn after the room and before the Hunters (RIM_RENDER_ORDER, HUNTER_RENDER_ORDER) and
+// leaves no depth, so the Hunter covers all of it but the edge round the whole silhouette.
+export const RIM_RENDER_ORDER = 1;
+export const HUNTER_RENDER_ORDER = 2;
+export function createRimMaterial(): ShaderMaterial {
+  const material = createOutlineMaterial();
+  material.depthWrite = false;
+  return material;
+}
 
 // Shared by the flashlight shaders: wraps an angle into -pi..pi.
 const ANGLE_GLSL = /* glsl */ `

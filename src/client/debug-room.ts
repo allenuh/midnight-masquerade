@@ -5,6 +5,7 @@
 // are made here and put next to the page's own, so index.html knows nothing of them. To remove: delete this file,
 // src/server/debug-room.ts and tests/debug-room.test.ts, then every line marked DEBUG-ROOM.
 import type { ClientMessage, DebugRole } from '../shared/protocol.js';
+import { savedColour } from './colours.js';
 import { savedMask } from './masks.js';
 
 const AVAILABLE = import.meta.env.DEV || new URLSearchParams(location.search).get('debug') === '1';
@@ -33,7 +34,7 @@ export const debugRoom = {
       // Drop focus so Space goes back to working the action button.
       menuButton.blur();
       debugRoom.active = true;
-      send({ type: 'debugCreate', mask: savedMask() });
+      send({ type: 'debugCreate', mask: savedMask(), colour: savedColour() });
       refresh();
     });
     // Drop focus so Space goes back to working the action button.
