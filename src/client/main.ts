@@ -1,4 +1,4 @@
-import type { WebGLRenderer } from 'three';
+import type { Object3D, WebGLRenderer } from 'three';
 import { flashlightStage } from '../shared/flashlight.js';
 import { GAMEPLAY } from '../shared/gameplay-config.js';
 import { validateMap } from '../shared/map/validate.js';
@@ -17,8 +17,9 @@ import {
 } from './ui.js';
 import { createTransition } from './transition.js';
 import { createMaskPicker } from './mask-picker.js';
+import { createMaskPreview } from './mask-preview.js';
 import { saveMask, savedMask } from './masks.js';
-import { seatMask } from '../shared/masks.js';
+import { MASK_IDS, seatMask, type MaskId } from '../shared/masks.js';
 import { warmUpMap } from './warm-up-map.js';
 import { debugRoom } from './debug-room.js'; // DEBUG-ROOM
 import { mountDebugMenu } from './debug-menu.js'; // DEBUG-MENU
@@ -105,7 +106,7 @@ Promise.race([
 
 function start(
   hunterModel: HunterModel, creatureModel: CreatureModel, batteryModel: BatteryModel, surfaceTextures: SurfaceTextures,
-  propModels: PropModels,
+  propModels: PropModels, firstMask: { id: MaskId; model: Object3D },
 ): void {
   // The client bundles no map. The scene exists only once the server has sent the room's
   // map, and is rebuilt (reusing the WebGL renderer) whenever the host switches map.
@@ -131,6 +132,11 @@ function start(
       // No WebGL 2: loadMap says so, once there is a map to show.
     }
   }
+  // The mask picker's portrait has a canvas, and so shaders, of its own: compiled here too.
+  const maskPreview = createMaskPreview(
+    element('#picker-preview'), element<HTMLCanvasElement>('#picker-model'), hunterModel.scene, loadMaskModel,
+  );
+  if (transition.opening()) maskPreview.prepare(firstMask.id, firstMask.model);
   gameReady();
 
   function loadMap(value: unknown): void {
@@ -187,7 +193,7 @@ function start(
   const roleReveal = createRoleReveal();
   const result = createResult();
   // Wearing a mask: remembered on this device for the next room, and asked of the server now.
-  const maskPicker = createMaskPicker((mask) => {
+  const maskPicker = createMaskPicker(maskPreview, (mask) => void loadMaskModel(mask).catch(() => {}), (mask) => {
     saveMask(mask);
     send({ type: 'mask', mask });
   });
@@ -733,7 +739,8 @@ function start(
     const sparklePreview = debugMenu.takeSparklePreview(); // DEBUG-MENU
     if (sparklePreview) scene?.previewSparkle(sparklePreview); // DEBUG-MENU
     if (debugMenu.takeExorcismPreview()) scene?.previewExorcism(); // DEBUG-MENU
-    if (!sceneIsNew || !transition.animating()) {
+    // Behind the lobby nobody sees the arena, so only its first frame is drawn, to compile its shaders.
+    if (sceneIsNew ? !transition.animating() : !container.hidden) {
       scene?.render(shownSnapshot, room?.tuning ?? DEFAULT_TUNING, debugMenu.fearPreview, debugMenu.firePreview); // DEBUG-MENU: was FEAR_PREVIEW
       sceneIsNew = false;
     }
@@ -742,6 +749,27 @@ function start(
     if (letterbox !== NIGHT.BACKGROUND_COLOR) container.style.background = letterbox = NIGHT.BACKGROUND_COLOR;
     animationFrame = window.requestAnimationFrame(draw);
   }
+
+  // The masks, one by one once the page is up, so the picker never waits for one and neither does a
+  // round: fetched, then built and drawn unseen in the picker's portrait (firstMask and the rest). Only
+  // while nothing on the page is moving, never during a round.
+  async function prepareMasks(): Promise<void> {
+    const quiet = async (): Promise<void> => {
+      while (transition.opening() || transition.animating() || snapshot !== null || maskPreview.moving) await wait(200);
+      if ('requestIdleCallback' in window) await new Promise((resolve) => window.requestIdleCallback(resolve, { timeout: 1000 }));
+    };
+    for (const mask of new Set([firstMask.id, ...MASK_IDS])) {
+      await quiet();
+      try {
+        const model = await loadMaskModel(mask);
+        await quiet();
+        maskPreview.prepare(mask, model);
+      } catch {
+        // Fetched again when it is chosen or worn.
+      }
+    }
+  }
+  void prepareMasks();
 
   settle = updateUi;
   const resizeObserver = new ResizeObserver(resizeArena);
@@ -761,13 +789,14 @@ function start(
 }
 
 // Every model and surface texture is needed by every scene, so they are loaded before
-// anything connects. So is one mask, so the opening warm-up compiles the shader they all share;
-// the rest are fetched as rooms need them.
+// anything connects. So is one mask, the one this device last wore, so the opening warm-up compiles the
+// shader they all share; the rest follow once the page is up (prepareMasks), or as a room needs them.
+const firstMask = savedMask() ?? seatMask(0);
 Promise.all([
-  loadHunterModel(), loadCreatureModel(), loadBatteryModel(), loadSurfaceTextures(), loadPropModels(), loadMaskModel(seatMask(0)),
+  loadHunterModel(), loadCreatureModel(), loadBatteryModel(), loadSurfaceTextures(), loadPropModels(), loadMaskModel(firstMask),
 ]).then(
-  ([hunterModel, creatureModel, batteryModel, surfaceTextures, propModels]) =>
-    start(hunterModel, creatureModel, batteryModel, surfaceTextures, propModels), () => {
+  ([hunterModel, creatureModel, batteryModel, surfaceTextures, propModels, maskModel]) =>
+    start(hunterModel, creatureModel, batteryModel, surfaceTextures, propModels, { id: firstMask, model: maskModel }), () => {
   statusText.textContent = 'Could not load the game models. Reload the page to try again.';
   gameReady();
 });

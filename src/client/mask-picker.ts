@@ -1,11 +1,12 @@
 // The mask picker: a modal over the room, opened from the guest's own row. Every mask is a tile
-// (five animals across, the three styles down, the Classics first); the chosen one turns in the
-// preview, left side round to right side, under its name in cut-out letters. A mask another guest
+// (five animals across, the three styles down, the Classics first); the chosen one is on the Hunter in
+// the portrait, turned by dragging (mask-preview.ts), over its name in cut-out letters. A mask another guest
 // wears can be looked at but not worn. Wearing sends the choice to the server (main.ts), which has
 // the last word: the room message that follows is what the picker and the guest list show.
 import { MASK_IDS, maskAnimal, maskName, type MaskId } from '../shared/masks.js';
 import type { RoomMessage } from '../shared/protocol.js';
-import { MASK_VIEWS, TILE_VIEW, maskViewUrl } from './masks.js';
+import type { MaskPreview } from './mask-preview.js';
+import { maskStillUrl } from './masks.js';
 import { afterAnimations, ransom, setTiles } from './ui.js';
 
 const element = <T extends HTMLElement = HTMLElement>(selector: string): T => document.querySelector<T>(selector)!;
@@ -37,13 +38,14 @@ const TILE_COLOURS: Record<MaskId, readonly [string, string, string, string, str
 };
 const TILE_COLOUR_NAMES = ['--tile', '--tile-shape', '--tile-edge', '--taken-tile', '--taken-shape', '--taken-edge'];
 
-export function createMaskPicker(onWear: (mask: MaskId) => void) {
+// `fetchMask` starts loading a mask's model, ahead of it being chosen.
+export function createMaskPicker(preview: MaskPreview, fetchMask: (mask: MaskId) => void, onWear: (mask: MaskId) => void) {
   const picker = element('#mask-picker');
   const card = element('.picker-card');
   const closeButton = element<HTMLButtonElement>('#picker-close');
-  const view = element<HTMLImageElement>('#picker-view');
+  const stage = element('#picker-preview');
+  const still = element<HTMLImageElement>('#picker-view');
   const flag = element('#picker-flag');
-  const dots = element('#picker-dots');
   const name = element('#picker-name');
   const wearButton = element<HTMLButtonElement>('#picker-wear');
   const tileGrid = element('#picker-tiles');
@@ -51,13 +53,11 @@ export function createMaskPicker(onWear: (mask: MaskId) => void) {
   // What the room says: the mask this guest wears, and who wears each of the others (by seat).
   let worn: MaskId = 'hare_a';
   let takenBy = new Map<MaskId, number>();
-  // What the picker shows: the mask looked at and which of its views.
+  // The mask looked at.
   let selected: MaskId = worn;
-  let turn = TILE_VIEW;
   // Focus goes back here on close.
   let opener: HTMLElement | null = null;
 
-  const dotMarks = MASK_VIEWS.map(() => dots.appendChild(document.createElement('span')));
   const tiles = new Map(MASK_IDS.map((mask) => {
     const tile = document.createElement('button');
     tile.type = 'button';
@@ -69,7 +69,7 @@ export function createMaskPicker(onWear: (mask: MaskId) => void) {
     pattern.className = 'picker-pattern';
     pattern.setAttribute('aria-hidden', 'true');
     const image = document.createElement('img');
-    image.src = maskViewUrl(mask, TILE_VIEW);
+    image.src = maskStillUrl(mask);
     image.alt = '';
     image.decoding = 'async';
     const tag = document.createElement('span');
@@ -79,6 +79,7 @@ export function createMaskPicker(onWear: (mask: MaskId) => void) {
       selected = mask;
       draw();
     });
+    tile.addEventListener('pointerenter', () => fetchMask(mask));
     tileGrid.append(tile);
     return [mask, { tile, tag }] as const;
   }));
@@ -99,12 +100,12 @@ export function createMaskPicker(onWear: (mask: MaskId) => void) {
       tile.setAttribute('aria-label', `${mark(mask)}${mask === worn ? ', yours' : ''}${seat !== undefined ? `, worn by guest ${seat + 1}` : ''}`);
     }
     const seat = takenBy.get(selected);
-    view.src = maskViewUrl(selected, turn);
-    view.alt = `${mark(selected)}, view ${turn + 1} of ${MASK_VIEWS.length}`;
+    still.src = maskStillUrl(selected);
+    stage.setAttribute('aria-label', mark(selected));
+    preview.show(selected);
     flag.hidden = selected !== worn && seat === undefined;
     flag.textContent = selected === worn ? 'YOURS' : seat !== undefined ? `WORN BY ${guest(seat)}` : '';
     flag.classList.toggle('taken', seat !== undefined);
-    dotMarks.forEach((dot, index) => dot.classList.toggle('on', index === turn));
     if (name.getAttribute('aria-label') !== maskName(selected)) {
       setTiles(name, [ransom(maskName(selected), nameSize(maskName(selected)))]);
       name.setAttribute('aria-label', maskName(selected));
@@ -127,6 +128,7 @@ export function createMaskPicker(onWear: (mask: MaskId) => void) {
     picker.classList.add('leaving');
     afterAnimations(picker, () => {
       if (!picker.classList.contains('leaving')) return;
+      preview.close();
       picker.classList.remove('leaving');
       picker.hidden = true;
     });
@@ -135,12 +137,6 @@ export function createMaskPicker(onWear: (mask: MaskId) => void) {
     opener = null;
   }
 
-  const step = (by: number) => () => {
-    turn = (turn + by + MASK_VIEWS.length) % MASK_VIEWS.length;
-    draw();
-  };
-  element('#picker-prev').addEventListener('click', step(-1));
-  element('#picker-next').addEventListener('click', step(1));
   closeButton.addEventListener('click', close);
   wearButton.addEventListener('click', () => {
     if (wearButton.disabled) return;
@@ -149,9 +145,13 @@ export function createMaskPicker(onWear: (mask: MaskId) => void) {
     // it, so focus moves to the mask's tile first (Escape and Tab need it inside the card).
     tiles.get(selected)!.tile.focus();
   });
-  // A click on the dimmed room around the card closes it.
+  // A click on the dimmed room around the card closes it, but not a drag of the portrait let go there.
+  let pressedRoom = false;
+  picker.addEventListener('pointerdown', (event) => {
+    pressedRoom = event.target === picker;
+  });
   picker.addEventListener('click', (event) => {
-    if (event.target === picker) close();
+    if (event.target === picker && pressedRoom) close();
   });
   // Escape closes; Tab stays inside the card while it is open.
   picker.addEventListener('keydown', (event) => {
@@ -159,7 +159,7 @@ export function createMaskPicker(onWear: (mask: MaskId) => void) {
       event.preventDefault();
       close();
     } else if (event.key === 'Tab') {
-      const focusable = [...card.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')];
+      const focusable = [...card.querySelectorAll<HTMLElement>('button:not(:disabled), [tabindex="0"]')];
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
       if (event.shiftKey && document.activeElement === first) {
@@ -179,11 +179,11 @@ export function createMaskPicker(onWear: (mask: MaskId) => void) {
     show(room: RoomMessage): void {
       readRoom(room);
       selected = worn;
-      turn = TILE_VIEW;
       opener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
-      draw();
       picker.classList.remove('leaving');
       picker.hidden = false;
+      preview.open();
+      draw();
       tiles.get(selected)!.tile.focus();
     },
     // Each room message while it is open: other guests may have changed masks, or the server

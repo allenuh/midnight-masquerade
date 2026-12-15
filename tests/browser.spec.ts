@@ -380,6 +380,18 @@ test('five players fill a room, receive private roles, move, see only permitted 
     await second.page.getByRole('button', { name: 'The Lamb, mask 2 of 3' }).click();
     await expect(second.page.locator('#picker-name')).toHaveAttribute('aria-label', 'The Lamb');
     await expect(second.page.locator('#picker-wear')).toHaveText('Select');
+    // Its model takes over from the still, and dragging the portrait turns it; letting go outside the card
+    // does not close the picker.
+    const portrait = second.page.locator('#picker-preview');
+    await expect(portrait).toHaveClass(/modelled/);
+    await expect(portrait).toHaveAttribute('aria-valuenow', '38');
+    const frame = (await portrait.boundingBox())!;
+    await second.page.mouse.move(frame.x + frame.width / 2, frame.y + frame.height / 2);
+    await second.page.mouse.down();
+    await second.page.mouse.move(2, frame.y + frame.height / 2, { steps: 5 });
+    await second.page.mouse.up();
+    await expect(portrait).not.toHaveAttribute('aria-valuenow', '38');
+    await expect(second.page.locator('#mask-picker')).toBeVisible();
     await second.page.locator('#picker-wear').click();
     // Selecting keeps the picker open, the button now saying so; Escape still closes it.
     await expect(second.page.locator('#picker-wear')).toHaveText('SELECTED');

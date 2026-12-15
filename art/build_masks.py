@@ -2,6 +2,7 @@
 # src/client/assets/masks/, where the game loads them. Developer-only, re-run by hand after changing
 # a shape here or in mask_layout.py, or the atlases (paint them first with art/paint_masks.py):
 #     blender -b --factory-startup --python art/build_masks.py
+# then shrink the files with python art/pack_masks.py.
 # Every mask is built on the Hunter it is made for: src/client/assets/hunter.glb is imported (and
 # kept in the .blend, unexported, for the review renders), the head and eyes are measured, and each
 # mask's shell is the head's own surface pushed out a little, so it fits whatever the head's shape.

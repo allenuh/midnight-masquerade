@@ -930,7 +930,8 @@ button:disabled {
 .picker-preview {
   position: relative;
   isolation: isolate;
-  height: 330px;
+  height: 386px;
+  user-select: none;
   flex-shrink: 0;
   border: 2px solid var(--gilt);
   outline: 1px solid #5c4720;
@@ -944,6 +945,7 @@ button:disabled {
   width: 100%;
   height: 100%;
   object-fit: contain;
+  object-position: 50% 100%;
 }
 
 #picker-flag {
@@ -964,57 +966,53 @@ button:disabled {
   color: var(--text);
 }
 
-.picker-turn {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+/* The model (mask-preview.ts) over the still it stands in for, dragged to turn it. */
+#picker-model {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
 }
 
-.picker-turn button {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  border: 0;
-  background: var(--ink);
-  color: var(--cream);
-  clip-path: polygon(4% 0, 100% 6%, 96% 100%, 0 94%);
+.picker-preview.modelled {
+  cursor: grab;
+  touch-action: none;
 }
 
-.picker-turn button .icon {
-  width: 18px;
-  height: 18px;
-  stroke-width: 3;
+.picker-preview.dragging {
+  cursor: grabbing;
 }
 
-.picker-turn button:hover:enabled {
-  background: var(--wine);
+.picker-preview.modelled #picker-model {
+  visibility: visible;
 }
 
-.picker-turn button:focus-visible {
-  outline: none;
-  background: var(--gold);
-  color: var(--ink);
+.picker-preview.modelled #picker-view {
+  visibility: hidden;
 }
 
-#picker-dots {
-  flex-grow: 1;
-  display: flex;
-  justify-content: space-evenly;
+.picker-preview:focus-visible {
+  outline: 3px solid var(--gold);
 }
 
-#picker-dots span {
-  width: 13px;
-  height: 13px;
-  border: 2px solid var(--wine);
-  transform: rotate(45deg);
+/* A turning arrow in the portrait's corner, until it has been turned once. */
+.picker-hint {
+  position: absolute;
+  right: 10px;
+  top: 10px;
+  width: 34px;
+  height: 22px;
+  color: var(--gold);
+  opacity: 0;
+  transition: opacity 0.3s;
+  pointer-events: none;
 }
 
-#picker-dots span.on {
-  background: var(--wine);
+.picker-preview.modelled .picker-hint {
+  opacity: 0.85;
+}
+
+.picker-preview.turned .picker-hint {
+  opacity: 0;
 }
 
 /* The name and Select on a slightly darker beige plate at the foot of the column. */

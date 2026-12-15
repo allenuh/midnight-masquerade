@@ -1,7 +1,7 @@
 # The masks' 2D assets for the game's UI, written into src/client/assets/masks/:
 #   <id>.svg            the icon (guest list, HUD, results): the animal's line art on its colour
-#   <id>_<view>.webp    the picker's five turnaround views (art/masks/review/renders/, from
-#                       art/render_masks.py), the left 3/4 one doubling as the picker's tile
+#   <id>_left_34.webp   the mask from the left, three quarters on (art/masks/review/renders/, from
+#                       art/render_masks.py): the picker's tile, and its portrait until the model is ready
 # Developer-only, plain Python with Pillow (no Blender), re-run by hand after changing a drawing here
 # or re-rendering the masks:
 #     python art/mask_ui_assets.py
@@ -25,8 +25,7 @@ RENDERS = ROOT / 'art' / 'masks' / 'review' / 'renders'
 
 ANIMALS = ['hare', 'fox', 'owl', 'stag', 'lamb']
 STYLES = ['a', 'b', 'c']
-# Left side round to right side: the order the picker's arrows step through.
-VIEWS = ['left_profile', 'left_34', 'front', 'right_34', 'right_profile']
+VIEW = 'left_34'
 W = 48
 
 GROUND = {'hare': '#e5b84a', 'fox': '#d9662e', 'owl': '#93b6d6', 'stag': '#1f6f73', 'lamb': '#e0568f'}
@@ -227,9 +226,8 @@ def main():
         for style in STYLES:
             mask_id = f'{animal}_{style}'
             (OUT / f'{mask_id}.svg').write_text(icon(animal, style), encoding='utf-8', newline='\n')
-            for view in VIEWS:
-                Image.open(RENDERS / f'{mask_id}_{view}.png').save(OUT / f'{mask_id}_{view}.webp', 'WEBP', quality=90, method=6)
-    print(f'wrote {len(ANIMALS) * len(STYLES)} icons and their views to {OUT.relative_to(ROOT)}')
+            Image.open(RENDERS / f'{mask_id}_{VIEW}.png').save(OUT / f'{mask_id}_{VIEW}.webp', 'WEBP', quality=90, method=6)
+    print(f'wrote {len(ANIMALS) * len(STYLES)} icons and their stills to {OUT.relative_to(ROOT)}')
 
 
 if __name__ == '__main__':
