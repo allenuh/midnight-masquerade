@@ -199,9 +199,8 @@ button:disabled {
 
 /* The wallpaper drifting diagonally inside a button, the code form or a guest row, tone on tone in
    the element's own colour (--damask-dot, --damask-corner, --damask-size, set on each). The
-   pattern is a ::before one tile larger to the top left, translated a tile and back to loop. A
-   button's pauses where it is while hovered or focused (and a disabled one stays still); the form's
-   and the guest rows' always drift. */
+   pattern is a ::before one tile larger to the top left, translated a tile and back to loop. It
+   always drifts, hovered or not; only a disabled button's stays still. */
 #create,
 #lobby #start,
 #copy-link,
@@ -236,7 +235,7 @@ button:disabled {
   pointer-events: none;
 }
 
-:is(#create, #lobby #start, #copy-link, #join):is(:hover, :focus-visible, :disabled)::before {
+:is(#create, #lobby #start, #copy-link, #join):disabled::before {
   animation-play-state: paused;
 }
 
@@ -394,18 +393,6 @@ button:disabled {
   background: #2e2735;
   --damask-dot: #3e3448;
   --damask-corner: #382f41;
-}
-
-.controls-hint {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 58px;
-  margin: 0;
-  text-align: center;
-  font-size: 15px;
-  letter-spacing: 0.06em;
-  color: var(--muted);
 }
 
 /* Anything else the title screen or the room gains (the debug room's controls): a quiet button. */
@@ -1069,10 +1056,6 @@ button:disabled {
 #picker-wear:is(:hover, :focus-visible):enabled {
   --pattern-tone: #fbe19a;
   background: #f0c85e;
-}
-
-#picker-wear:is(:hover, :focus-visible)::before {
-  animation-play-state: paused;
 }
 
 #picker-wear:disabled::before {
