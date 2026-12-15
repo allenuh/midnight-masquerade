@@ -117,7 +117,7 @@ export const CREATURE_PAYLOAD_KEYS = [
   'creature', 'facing', 'hp', 'lit', 'revealed', 'staggered',
   'staggerCooldown', 'sprinting', 'sprintCooldown', 'attackCooldown', 'burning', 'burnRemaining',
 ].sort();
-export const HUNTER_VIEW_KEYS = ['id', 'position', 'facing', 'light', 'battery', 'down', 'revive'].sort();
+export const HUNTER_VIEW_KEYS = ['id', 'mask', 'position', 'facing', 'light', 'battery', 'down', 'revive'].sort();
 
 // The optional `catch` key, in either role's payload, present only while a catch cutscene plays:
 // which Hunter, and the seconds since the catch.

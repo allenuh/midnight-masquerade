@@ -1,6 +1,6 @@
 # Builds the masquerade masks from scratch into art/masks.blend and exports each as its own glb in
-# art/masks/glb/. Developer-only, re-run by hand after changing a shape here or in mask_layout.py,
-# or the atlases (paint them first with art/paint_masks.py):
+# src/client/assets/masks/, where the game loads them. Developer-only, re-run by hand after changing
+# a shape here or in mask_layout.py, or the atlases (paint them first with art/paint_masks.py):
 #     blender -b --factory-startup --python art/build_masks.py
 # Every mask is built on the Hunter it is made for: src/client/assets/hunter.glb is imported (and
 # kept in the .blend, unexported, for the review renders), the head and eyes are measured, and each
@@ -35,7 +35,7 @@ from mask_layout import (  # noqa: E402
 ROOT = Path(__file__).resolve().parents[1]
 ART = ROOT / 'art'
 ATLAS_DIR = ART / 'masks' / 'atlas'
-GLB_DIR = ART / 'masks' / 'glb'
+GLB_DIR = ROOT / 'src' / 'client' / 'assets' / 'masks'
 BLEND = ART / 'masks.blend'
 HUNTER = ROOT / 'src' / 'client' / 'assets' / 'hunter.glb'
 CENTER = Vector(HEAD_CENTER)

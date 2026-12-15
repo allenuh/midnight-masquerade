@@ -6,7 +6,8 @@ import { buildWorld } from '../shared/map/world.js';
 import type { ClientMessage, InputState, RoomMessage, ServerMessage } from '../shared/protocol.js';
 import { DEFAULT_TUNING, TUNABLES, defaultTuning, type Tunable, type Tuning } from '../shared/tuning.js';
 import {
-  NIGHT, createScene, loadBatteryModel, loadCreatureModel, loadHunterModel, type BatteryModel, type CreatureModel, type HunterModel,
+  NIGHT, createScene, loadBatteryModel, loadCreatureModel, loadHunterModel, loadMaskModel, type BatteryModel, type CreatureModel,
+  type HunterModel,
 } from './scene.js';
 import { VFX, type VfxKey } from './vfx.js';
 import { loadPropModels, type PropModels } from './props.js';
@@ -15,6 +16,9 @@ import {
   GUEST_LIST, TITLE, clockText, createHud, createResult, createRoleReveal, renderGuests, setRoomCode, setTiles,
 } from './ui.js';
 import { createTransition } from './transition.js';
+import { createMaskPicker } from './mask-picker.js';
+import { saveMask, savedMask } from './masks.js';
+import { seatMask } from '../shared/masks.js';
 import { warmUpMap } from './warm-up-map.js';
 import { debugRoom } from './debug-room.js'; // DEBUG-ROOM
 import { mountDebugMenu } from './debug-menu.js'; // DEBUG-MENU
@@ -182,6 +186,11 @@ function start(
   const hud = createHud();
   const roleReveal = createRoleReveal();
   const result = createResult();
+  // Wearing a mask: remembered on this device for the next room, and asked of the server now.
+  const maskPicker = createMaskPicker((mask) => {
+    saveMask(mask);
+    send({ type: 'mask', mask });
+  });
   // The result overlay comes first; the Gazette only once a player asks for it.
   let gazetteOpen = false;
   // The screen on show and the snapshot it is drawn from. When the state calls for another screen
@@ -228,7 +237,7 @@ function start(
 
   function joinRoom(code: string): void {
     const normalized = code.trim().toUpperCase();
-    if (normalized) send({ type: 'join', code: normalized });
+    if (normalized) send({ type: 'join', code: normalized, mask: savedMask() });
   }
 
   // The between-round tuning table, one row per tunable from the shared table: the
@@ -374,24 +383,30 @@ function start(
     if (room) {
       setRoomCode(roomText, room.code);
       inviteLink.value = `${location.origin}${location.pathname}?room=${room.code}`;
-      const guests = `${room.players}:${room.seat}`;
+      const guests = `${room.players}:${room.dummies}:${room.seat}:${room.masks.join()}`;
       if (guestList.dataset.guests !== guests) {
+        // Redrawing replaces the row with the focused Change mask button: put focus back on the new one.
+        const hadFocus = document.activeElement?.id === 'change-mask';
         guestList.dataset.guests = guests;
-        renderGuests(guestList, room, PLAYER_COUNT);
+        const shownRoom = room;
+        renderGuests(guestList, room, PLAYER_COUNT, () => maskPicker.show(shownRoom));
+        if (hadFocus) element('#change-mask').focus();
       }
+      // The masks the round will need, fetched while the guests gather.
+      for (const mask of room.masks) void loadMaskModel(mask).catch(() => {});
     }
+    maskPicker.update(room, inRound);
     playersText.hidden = waitingText.hidden = room === null || inRound;
     if (room && !inRound) {
+      // The count and the empty rows say who is still to come; the guests who cannot start wait.
       playersText.textContent = `${room.players} / ${PLAYER_COUNT}`;
-      waitingText.textContent = room.players < PLAYER_COUNT
-        ? 'The evening begins when all five guests arrive.'
-        : room.host ? 'Everyone has arrived. Begin the evening.' : 'Everyone has arrived. Waiting for the host to begin.';
+      waitingText.textContent = room.players === PLAYER_COUNT && !room.host ? 'WAITING FOR THE HOST' : '';
       // DEBUG-ROOM
-      if (debugRoom.active) waitingText.textContent = 'Debug room: start any time. Empty slots are dummies that stand still.';
+      if (debugRoom.active) waitingText.textContent = 'TEST LOBBY';
     }
     startButton.hidden = !room?.host;
     startButton.disabled = !connected || !room || (room.players < PLAYER_COUNT && !debugRoom.active); // DEBUG-ROOM: the debugRoom check
-    debugRoom.update(createButton.disabled, startButton.hidden); // DEBUG-ROOM
+    debugRoom.update(createButton.disabled, startButton.hidden, room !== null); // DEBUG-ROOM
     startButton.textContent = !snapshot ? 'Begin the evening' : snapshot.roundState === 'ended' ? 'Play again' : 'Restart match';
 
     // Map choice: a picker for the host between rounds, a label for everyone else. The
@@ -574,6 +589,8 @@ function start(
     // Typing a room code, or working a debug menu control, must never be read as movement.
     if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement
       || event.target instanceof HTMLTextAreaElement) return;
+    // Nor working the mask picker, where Space presses its buttons.
+    if (maskPicker.open) return;
     const key = keyBindings[event.code];
     if (!key) return;
     event.preventDefault();
@@ -596,7 +613,7 @@ function start(
     if (document.hidden) releaseInput();
   });
 
-  createButton.addEventListener('click', () => send({ type: 'create' }));
+  createButton.addEventListener('click', () => send({ type: 'create', mask: savedMask() }));
   joinForm.addEventListener('submit', (event) => {
     event.preventDefault();
     joinRoom(codeInput.value);
@@ -744,8 +761,11 @@ function start(
 }
 
 // Every model and surface texture is needed by every scene, so they are loaded before
-// anything connects.
-Promise.all([loadHunterModel(), loadCreatureModel(), loadBatteryModel(), loadSurfaceTextures(), loadPropModels()]).then(
+// anything connects. So is one mask, so the opening warm-up compiles the shader they all share;
+// the rest are fetched as rooms need them.
+Promise.all([
+  loadHunterModel(), loadCreatureModel(), loadBatteryModel(), loadSurfaceTextures(), loadPropModels(), loadMaskModel(seatMask(0)),
+]).then(
   ([hunterModel, creatureModel, batteryModel, surfaceTextures, propModels]) =>
     start(hunterModel, creatureModel, batteryModel, surfaceTextures, propModels), () => {
   statusText.textContent = 'Could not load the game models. Reload the page to try again.';

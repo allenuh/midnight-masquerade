@@ -52,7 +52,6 @@
             <svg class="icon invitation-mask" viewBox="0 0 48 26" aria-hidden="true"><use href="#mask" /></svg>
             <h2>You are invited</h2>
             <p id="room" class="room-code"></p>
-            <p class="invitation-note">Give this code to your guests,<br />or send them the link.</p>
             <button id="copy-link" type="button">Copy invitation link</button>
             <input id="invite-link" readonly hidden aria-label="Invitation link" />
           </section>
@@ -73,6 +72,28 @@
               <span id="start-controls"><button id="start" type="button" hidden disabled>Begin the evening</button></span>
             </div>
             <p id="waiting"></p>
+          </section>
+        </div>
+
+        <!-- The mask picker (mask-picker.ts), over the room: every mask as a tile, the chosen one
+             turning in the preview, and the button to wear it. -->
+        <div id="mask-picker" hidden>
+          <section class="picker-card" role="dialog" aria-modal="true" aria-label="Masks">
+            <button id="picker-close" type="button"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4l12 12M16 4L4 16" /></svg><span>CLOSE</span></button>
+            <div class="picker-side">
+              <div class="picker-preview">
+                <img id="picker-view" alt="" />
+                <span id="picker-flag" hidden></span>
+              </div>
+              <div class="picker-turn">
+                <button id="picker-prev" type="button" aria-label="Previous view"><svg class="icon" viewBox="0 0 18 18" aria-hidden="true"><path d="M11 3L5 9l6 6" /></svg></button>
+                <span id="picker-dots" aria-hidden="true"></span>
+                <button id="picker-next" type="button" aria-label="Next view"><svg class="icon" viewBox="0 0 18 18" aria-hidden="true"><path d="M7 3l6 6-6 6" /></svg></button>
+              </div>
+              <h2 id="picker-name"></h2>
+              <button id="picker-wear" type="button">Select</button>
+            </div>
+            <div id="picker-tiles"></div>
           </section>
         </div>
 
@@ -163,7 +184,7 @@
             <h2 id="gazette-headline"></h2>
             <p class="byline">FROM OUR CORRESPONDENT AT THE HOUSE</p>
             <dl id="gazette-stats"></dl>
-            <p id="gazette-flashlight"></p>
+            <dl id="gazette-flashlight"></dl>
           </article>
         </div>
       </div>
@@ -187,7 +208,7 @@
         <div id="round-actions" class="debug-row"></div>
         <p id="perf"></p>
       </details>
-      <details id="menu-room-section">
+      <details id="menu-room-section" open>
         <summary>Room</summary>
         <div id="menu-room"></div>
       </details>
@@ -213,6 +234,7 @@
           <label><input type="checkbox" data-vfx="candleLight" /> candle light</label>
           <label><input type="checkbox" data-vfx="sparkles" /> sparkles</label>
           <label><input type="checkbox" data-vfx="fire" /> fire</label>
+          <label><input type="checkbox" data-vfx="masks" /> masks</label>
         </div>
       </details>
       <div id="look-sections"></div>

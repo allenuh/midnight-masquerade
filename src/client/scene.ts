@@ -41,9 +41,11 @@ import { flashlightRange } from '../shared/flashlight.js';
 import type { Tuning } from '../shared/tuning.js';
 import { GAMEPLAY } from '../shared/gameplay-config.js';
 import { lightOccluders, type World } from '../shared/map/world.js';
+import type { MaskId } from '../shared/masks.js';
 import type { HunterId, Position, ServerMessage } from '../shared/protocol.js';
 import { wallDistance } from '../shared/raycast.js';
 import { cameraFor } from './camera-config.js';
+import { maskModelUrl } from './masks.js';
 import { EXORCISM, exorcismFrame } from './exorcism.js';
 import { createFear, hunterFear, previewInput } from './fear.js';
 import { createFire, createSparkles, pickupChanges } from './particles.js';
@@ -218,6 +220,36 @@ export async function loadHunterModel(): Promise<HunterModel> {
   const lens = new Vector3(lensBounds.max.z * scale, -GAMEPLAY.playerRadius + lensCenter.y * scale, -lensCenter.x * scale);
   addOutlineHulls(meshes);
   return { scene: gltf.scene, walk, bodyMaterial, scale, backDepth: -bounds.min.z * scale, lens };
+}
+
+// The masks (art/build_masks.py), each fetched the first time a room needs it and kept for the page.
+// A mask is modelled on hunter.glb, in the Hunter model's own space, so a copy goes straight into a
+// Hunter's model and follows it everywhere, down and walking included. Its one material ('Mask',
+// emissive from its texture) is shaded like the Hunter's body and outlined like it.
+const maskModels = new Map<MaskId, Promise<Object3D>>();
+const readyMasks = new Map<MaskId, Object3D>();
+
+export function loadMaskModel(mask: MaskId): Promise<Object3D> {
+  let loading = maskModels.get(mask);
+  if (!loading) {
+    loading = new GLTFLoader().loadAsync(maskModelUrl(mask)).then((gltf) => {
+      const meshes: Mesh[] = [];
+      gltf.scene.traverse((object) => {
+        if (object instanceof Mesh) meshes.push(object);
+      });
+      for (const mesh of meshes) {
+        if (mesh.material instanceof MeshStandardMaterial) mesh.material = ditheredBody(mesh.material);
+      }
+      gltf.scene.updateMatrixWorld(true);
+      addOutlineHulls(meshes);
+      readyMasks.set(mask, gltf.scene);
+      return gltf.scene;
+    });
+    // A failed fetch may be tried again by the next room message.
+    loading.catch(() => maskModels.delete(mask));
+    maskModels.set(mask, loading);
+  }
+  return loading;
 }
 
 // The Creature model and its clips, loaded once per page and cloned each time the Creature
@@ -509,7 +541,7 @@ export function createScene(
   // points along local +X. Inside it, `pose` is at the feet: it tips over when the Hunter
   // is down. One set per Hunter slot, created on demand.
   type HunterMesh = {
-    group: Group; pose: Group; material: MeshStandardMaterial;
+    group: Group; pose: Group; model: Object3D; material: MeshStandardMaterial; mask: MaskId | null; maskObject: Object3D | null;
     mixer: AnimationMixer; walk: AnimationAction; walkWeight: number; moving: boolean; lastPosition: Position | null;
     fan: Mesh; fanMaterial: MeshBasicMaterial; fanPositions: Float32Array; fanGeometry: BufferGeometry;
     beam: Mesh; beamMaterial: ShaderMaterial; glow: Mesh; shadow: Mesh;
@@ -570,8 +602,8 @@ export function createScene(
     glow.visible = false;
     group.add(glow);
 
-    const mesh = {
-      group, pose, material, mixer, walk, walkWeight: 0, moving: false, lastPosition: null,
+    const mesh: HunterMesh = {
+      group, pose, model, material, mask: null, maskObject: null, mixer, walk, walkWeight: 0, moving: false, lastPosition: null,
       fan, fanMaterial: flatFan, fanPositions, fanGeometry, beam, beamMaterial, glow, shadow,
     };
     hunters.set(id, mesh);
@@ -774,6 +806,20 @@ export function createScene(
     return t * t * (3 - 2 * t);
   };
 
+  // Puts `mask` on the Hunter once its model has loaded (it is asked for if not), in place of any other.
+  function wearMask(mesh: HunterMesh, mask: MaskId): void {
+    if (mesh.mask === mask) return;
+    const model = readyMasks.get(mask);
+    if (!model) {
+      void loadMaskModel(mask).catch(() => {});
+      return;
+    }
+    if (mesh.maskObject) mesh.model.remove(mesh.maskObject);
+    mesh.maskObject = cloneModel(model);
+    mesh.model.add(mesh.maskObject);
+    mesh.mask = mask;
+  }
+
   // A shader compiles the first time something using it is drawn, which freezes that frame. So the
   // scene's first frame is drawn with everything that otherwise waits for its moment switched on (a
   // lit flashlight, the Creature and its sprint ring, the batteries, the fear pass) and thrown away,
@@ -784,6 +830,9 @@ export function createScene(
   function warmUp(): void {
     props.update(performance.now() / 1000);
     const hunter = ensureHunter('H1');
+    // Every mask shares one shader: any loaded one compiles it.
+    const [anyMask] = readyMasks.keys();
+    if (anyMask) wearMask(hunter, anyMask);
     hunter.group.position.copy(cameraAim);
     hunter.group.visible = hunter.beam.visible = hunter.glow.visible = true;
     const standIn = ensureCreature();
@@ -888,6 +937,8 @@ export function createScene(
     for (const view of snapshot?.hunters ?? []) {
       const mesh = ensureHunter(view.id);
       mesh.group.visible = true;
+      wearMask(mesh, view.mask);
+      if (mesh.maskObject) mesh.maskObject.visible = VFX.masks;
       mesh.group.position.set(view.position.x, view.position.y, view.position.z);
       // A positive rotation about Y turns local +X toward -Z; the facing angle runs +X toward +Z.
       mesh.group.rotation.y = -view.facing;

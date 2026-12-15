@@ -1,6 +1,7 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 import { GAMEPLAY } from '../src/shared/gameplay-config.js';
+import { maskName } from '../src/shared/masks.js';
 import type { HunterView, Position, RoomMessage, ServerMessage } from '../src/shared/protocol.js';
 import { wallDistance } from '../src/shared/raycast.js';
 import { TEST_WORLD } from './helpers/game.js';
@@ -14,7 +15,7 @@ const HUNTER_KEYS = [
   'type', 'role', 'roundId', 'roundState', 'result', 'hunters', 'timeRemaining', 'pickups',
   'self', 'proximity', 'dread', 'creatureHp',
 ].sort();
-const HUNTER_VIEW_KEYS = ['id', 'position', 'facing', 'light', 'battery', 'down', 'revive'].sort();
+const HUNTER_VIEW_KEYS = ['id', 'mask', 'position', 'facing', 'light', 'battery', 'down', 'revive'].sort();
 const PLAYER_COUNT = GAMEPLAY.players.hunters + 1;
 const groundedY = GAMEPLAY.arena.floorY + GAMEPLAY.playerRadius;
 const MAX_BATTERY = GAMEPLAY.battery.max;
@@ -72,11 +73,20 @@ type Player = { page: Page; network: Network };
 // that grey but are only a few pixels across, so a charcoal pixel counts only inside a solid
 // 5x5 patch of it), or the ember orange-red it glows while burning. Only meaningful while no
 // text overlay covers the arena. The HUD's paper colours would count too, so it is hidden for the
-// screenshot.
+// screenshot, and so are the Hunters' masks (the debug menu's VFX toggle): the fox, hare, stag and
+// gilt ones are the burning Creature's orange-browns.
 async function visiblePlayerColors(page: Page) {
+  const showMasks = (shown: boolean) => page.locator('#vfx input[data-vfx="masks"]').evaluate((toggle, on) => {
+    (toggle as HTMLInputElement).checked = on;
+    toggle.dispatchEvent(new Event('change'));
+  }, shown);
+  await showMasks(false);
   await page.locator('#hud-layer').evaluate((layer) => { (layer as HTMLElement).style.visibility = 'hidden'; });
+  // A frame drawn without them.
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
   const screenshot = await page.locator('#arena').screenshot();
   await page.locator('#hud-layer').evaluate((layer) => { (layer as HTMLElement).style.visibility = ''; });
+  await showMasks(true);
   return page.evaluate(async (base64) => {
     const image = new Image();
     image.src = `data:image/png;base64,${base64}`;
@@ -339,8 +349,9 @@ test('five players fill a room, receive private roles, move, see only permitted 
     // Room screen: a code, a count, the guest list, and a start button only the host has.
     const code = await createRoom(host);
     await expect(host.page.locator('#players')).toHaveText(`1 / ${PLAYER_COUNT}`);
-    await expect(host.page.locator('#waiting')).toHaveText('The evening begins when all five guests arrive.');
-    await expect(host.page.locator('#guest-list li')).toHaveText(['Guest 1HOST · YOU', 'An empty slot…WAITING', 'An empty slot…WAITING', 'An empty slot…WAITING', 'An empty slot…WAITING']);
+    await expect(host.page.locator('#waiting')).toBeHidden();
+    // Each guest arrives in their seat's Classic: the host the Hare.
+    await expect(host.page.locator('#guest-list li')).toHaveText(['Guest 1HOST (YOU)The HareCHANGE MASK', 'WAITING', 'WAITING', 'WAITING', 'WAITING']);
     await expect(host.page.locator('#start')).toBeVisible();
     await expect(host.page.locator('#start')).toBeDisabled();
     await expect(host.page.locator('#arena-container')).toBeHidden();
@@ -354,18 +365,33 @@ test('five players fill a room, receive private roles, move, see only permitted 
     await second.page.getByRole('button', { name: 'Join' }).click();
     await expect(second.page.locator('#room')).toHaveText(code);
     await expect(second.page.locator('#players')).toHaveText(`2 / ${PLAYER_COUNT}`);
-    await expect(second.page.locator('#guest-list li').nth(1)).toHaveText('Guest 2YOU');
+    await expect(second.page.locator('#guest-list li').nth(1)).toHaveText('Guest 2(YOU)The FoxCHANGE MASK');
     await expect(second.page.locator('#start')).toBeHidden();
     await expect(host.page.locator('#players')).toHaveText(`2 / ${PLAYER_COUNT}`);
-    await expect(host.page.locator('#guest-list li').nth(1)).toHaveText('Guest 2ARRIVED');
+    await expect(host.page.locator('#guest-list li').nth(1)).toHaveText('Guest 2The FoxARRIVED');
+
+    // The mask picker: the host's mask can be looked at but not worn; another can, and everyone sees it.
+    await second.page.locator('#change-mask').click();
+    await expect(second.page.locator('#mask-picker')).toBeVisible();
+    await expect(second.page.locator('#picker-wear')).toHaveText('WEARING');
+    await second.page.getByRole('button', { name: 'The Hare, mask 1 of 3, worn by guest 1' }).click();
+    await expect(second.page.locator('#picker-wear')).toBeDisabled();
+    await expect(second.page.locator('#picker-wear')).toHaveText('WORN BY GUEST 1');
+    await second.page.getByRole('button', { name: 'The Lamb, mask 2 of 3' }).click();
+    await expect(second.page.locator('#picker-name')).toHaveAttribute('aria-label', 'The Lamb');
+    await expect(second.page.locator('#picker-wear')).toHaveText('Select');
+    await second.page.locator('#picker-wear').click();
+    await expect(second.page.locator('#mask-picker')).toBeHidden();
+    await expect(host.page.locator('#guest-list li').nth(1)).toHaveText('Guest 2The LambARRIVED');
+    expect(await second.page.evaluate(() => localStorage.getItem('mask'))).toBe('lamb_b');
 
     for (const guest of players.slice(2)) {
       await guest.page.goto(`/?room=${code}`);
       await expect(guest.page.locator('#room')).toHaveText(code);
     }
     for (const player of players) await expect(player.page.locator('#players')).toHaveText(`${PLAYER_COUNT} / ${PLAYER_COUNT}`);
-    await expect(host.page.locator('#waiting')).toHaveText('Everyone has arrived. Begin the evening.');
-    await expect(second.page.locator('#waiting')).toHaveText('Everyone has arrived. Waiting for the host to begin.');
+    await expect(host.page.locator('#waiting')).toBeHidden();
+    await expect(second.page.locator('#waiting')).toHaveText('WAITING FOR THE HOST');
     await expect(host.page.locator('#start')).toBeEnabled();
 
     // Map choice: the host has a picker listing the server's catalogue with the test arena
@@ -411,7 +437,8 @@ test('five players fill a room, receive private roles, move, see only permitted 
     await expect(creature.page.locator('#proximity')).toBeHidden();
     for (const hunter of hunters) {
       await expect(hunter.page.locator('#overlay-title')).toHaveText('YOU ARE A HUNTER');
-      await expect(hunter.page.locator('#overlay-detail')).toHaveText(hunter.network.hunter().self);
+      const own = hunter.network.hunter();
+      await expect(hunter.page.locator('#overlay-detail')).toHaveText(maskName(own.hunters.find((view) => view.id === own.self)!.mask).toUpperCase());
       await expect(hunter.page.locator('#role')).toContainText(`Hunter ${hunter.network.hunter().self}`);
     }
     await creature.page.screenshot({ path: testInfo.outputPath('creature-reveal.png') });
@@ -423,7 +450,10 @@ test('five players fill a room, receive private roles, move, see only permitted 
       await expect(player.page.locator('#lobby')).toBeHidden();
     }
     for (const hunter of hunters) {
-      await expect(hunter.page.locator('#team-cards')).toContainText(`${hunter.network.hunter().self} · YOU`);
+      const own = hunter.network.hunter();
+      await expect(hunter.page.locator('#team-cards .team-card.you')).toHaveText(
+        `${maskName(own.hunters.find((view) => view.id === own.self)!.mask).replace(/^The /, '')}YOU`,
+      );
       await expect(hunter.page.locator('#battery-number')).toHaveText('100');
       await expect(hunter.page.locator('#battery-stage')).toHaveText('FULL');
       await expect(hunter.page.locator('#creature-tag')).toHaveText('UNSEEN');
@@ -891,7 +921,9 @@ for (const role of ['hunter', 'creature'] as const) {
       (window as unknown as { snapshot?: Snapshot }).snapshot?.roundState === wanted, state, { timeout: 30_000 });
 
     await page.goto('/');
-    await page.getByRole('button', { name: 'Debug room' }).click();
+    await openMenu(page, '#menu-room-section');
+    await page.getByRole('button', { name: 'Create test lobby' }).click();
+    await closeMenu(page);
     await page.getByLabel('Debug role').selectOption(role);
     // A battery from the first step, and a short exorcism.
     await page.waitForFunction(() => (window as unknown as { room?: RoomMessage }).room !== undefined);
@@ -984,7 +1016,9 @@ test('everything a furnished map draws was compiled under the opening cover', as
   const compiledUnderCover = new Set(await programs());
   expect(compiledUnderCover.size, 'the cover compiled the shaders').toBeGreaterThan(20);
 
-  await page.getByRole('button', { name: 'Debug room' }).click();
+  await openMenu(page, '#menu-room-section');
+  await page.getByRole('button', { name: 'Create test lobby' }).click();
+  await closeMenu(page);
   await page.getByLabel('Debug role').selectOption('hunter');
   await page.waitForFunction(() => (window as unknown as { room?: RoomMessage }).room !== undefined);
   // Both furnished maps, in a round on the second: a battery from the first step and a short exorcism.

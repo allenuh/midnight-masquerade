@@ -29,7 +29,7 @@ import { TILE_SIZE } from '../shared/map/schema.js';
 // On the whole picture (post.ts): a soft bloom, and a night grade with a vignette. Under the
 // players and batteries: soft round blob shadows.
 // As a battery appears or is collected: a sparkle (particles.ts). On a burning Creature: flames,
-// and their flickering light on everything round it.
+// and their flickering light on everything round it. On the Hunters: the masks their players wear.
 export const VFX = {
   outline: true,
   ditherShading: true,
@@ -43,6 +43,7 @@ export const VFX = {
   candleLight: true,
   sparkles: true,
   fire: true,
+  masks: true,
 };
 export type VfxKey = keyof typeof VFX;
 
