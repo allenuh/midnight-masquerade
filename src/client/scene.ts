@@ -1196,10 +1196,18 @@ export function createScene(
     creatureOutline.dispose();
     creatureRingGeometry.dispose();
     creatureRingMaterial.dispose();
+    // The loaded models' own materials and the outline are every scene's: freeing one here would
+    // delete its shader, and the next map's first frame would compile it again.
+    const shared = new Set<unknown>([OUTLINE_MATERIAL]);
+    for (const model of [hunterModel.scene, creatureModel.scene, ...readyMasks.values()]) {
+      model.traverse((object) => {
+        if (object instanceof Mesh) shared.add(object.material);
+      });
+    }
     scene.traverse((object) => {
       if (object instanceof Mesh || object instanceof Points) {
         object.geometry.dispose();
-        object.material.dispose();
+        if (!shared.has(object.material)) object.material.dispose();
       }
     });
     if (!keepRenderer) renderer.dispose();

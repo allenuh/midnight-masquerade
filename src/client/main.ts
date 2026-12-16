@@ -117,9 +117,11 @@ function start(
   let sceneIsNew = false;
 
   // Compiles the game's shaders while the opening cover hides the freeze, by building a scene on a map
-  // nobody sees (warm-up-map.ts), drawing it once and throwing it away. The browser keeps what it
-  // compiled, so the real map's first frame finds it all cached. If the cover has already lifted, or
-  // WebGL is missing, this does nothing: the real scene then compiles for itself, or reports the problem.
+  // nobody sees (warm-up-map.ts) and drawing it once. It is never disposed: that would delete its
+  // shaders, and the real map's first frame would compile them all again (over 400 ms in Firefox, whose
+  // own cache hardly helps). The renderer keeps them for every scene after it. If the cover has already
+  // lifted, or WebGL is missing, this does nothing: the real scene then compiles for itself, or reports
+  // the problem.
   let renderer: WebGLRenderer | undefined;
   if (transition.opening()) {
     try {
@@ -128,7 +130,6 @@ function start(
       );
       warm.render(null, DEFAULT_TUNING);
       renderer = warm.renderer;
-      warm.dispose(true);
     } catch {
       // No WebGL 2: loadMap says so, once there is a map to show.
     }
@@ -186,7 +187,11 @@ function start(
 
   function send(message: ClientMessage): void {
     if (message.type === 'create' || message.type === 'join' || message.type === 'debugCreate') left = false;
-    if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+    if (socket.readyState !== WebSocket.OPEN) return;
+    socket.send(JSON.stringify(message));
+    // A new room is never refused, so the wipe answers the click and waits at full cover for the server.
+    // A join may be (a wrong code, a full room), so its wipe waits for the server's answer.
+    if (message.type === 'create' || message.type === 'debugCreate') transition.cover();
   }
 
   const debugMenu = mountDebugMenu(send, FEAR_PREVIEW); // DEBUG-MENU
@@ -556,11 +561,15 @@ function start(
       } else {
         menuNotice = message.reason === 'full' ? 'That room is full.' : 'No room has that code.';
       }
+      transition.uncover();
       updateUi();
       return;
     }
     if (left) return;
     if (message.type === 'map') {
+      // The first sign that a join was accepted. The wipe starts before the new scene's first frame
+      // is drawn, so that waits for full cover (draw).
+      if (!room) transition.cover();
       loadMap(message.map);
       updateUi();
       return;
@@ -583,6 +592,7 @@ function start(
     clearInput();
     snapshot = null;
     closedReason ??= 'Disconnected. Reload this page to reconnect.';
+    transition.uncover();
     updateUi();
   });
 
@@ -590,6 +600,7 @@ function start(
     clearInput();
     snapshot = null;
     closedReason ??= 'Connection failed. Check that the server is running, then reload.';
+    transition.uncover();
     updateUi();
   });
 

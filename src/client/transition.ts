@@ -3,12 +3,13 @@
 // transparent WebGL canvas over everything (#transition), hidden with nothing running between
 // wipes. Without WebGL 2, or with reduced motion asked for, screens swap at once.
 
-// Durations of the three parts, the grid's rows (columns follow the window's shape so the
-// diamonds stay square) and the colour of the cover.
+// Durations of the three parts, the longest a cover() waits for its screen, the grid's rows (columns
+// follow the window's shape so the diamonds stay square) and the colour of the cover.
 export const TRANSITION = {
   COVER_SECONDS: 0.45,
   HOLD_SECONDS: 0.05,
   REVEAL_SECONDS: 0.45,
+  WAIT_LIMIT_SECONDS: 6,
   ROWS: 15,
   COLOR: '#0d0a10',
 };
@@ -58,6 +59,11 @@ export type Transition = {
   // only replaces `swap`; during the reveal it is ignored, and `onSettle` runs once the reveal ends
   // so the caller can ask again. Under the page's opening cover it swaps at once.
   run(swap: () => void): void;
+  // Covers the window ahead of a screen that is still on its way, and holds there until run() brings
+  // it. uncover() gives up on it, as does WAIT_LIMIT_SECONDS: the page shows again as it was. Ignored
+  // unless idle.
+  cover(): void;
+  uncover(): void;
   // The page opens covered (index.html); this plays the reveal.
   reveal(): void;
   // Whether the diamonds are moving, so a frozen page would show. Under the page's opening cover or
@@ -80,6 +86,8 @@ export function createTransition(canvas: HTMLCanvasElement, onSettle: () => void
   let covered = true;
   let phaseStart = 0;
   let swap: (() => void) | null = null;
+  // Set by cover() until the screen it is for arrives or is given up on.
+  let waiting = false;
   let frame = 0;
 
   const animated = () => gl !== null && !reducedMotion.matches;
@@ -115,7 +123,7 @@ export function createTransition(canvas: HTMLCanvasElement, onSettle: () => void
   function finish(): void {
     window.cancelAnimationFrame(frame);
     phase = 'idle';
-    covered = false;
+    covered = waiting = false;
     canvas.hidden = true;
     canvas.style.background = '';
     onSettle();
@@ -140,8 +148,11 @@ export function createTransition(canvas: HTMLCanvasElement, onSettle: () => void
         const pending = swap;
         swap = null;
         pending();
+        // However long the wait was, hold afresh: the new screen's first frame is drawn under cover.
+        begin('hold', now);
+      } else if (elapsed >= (waiting ? TRANSITION.WAIT_LIMIT_SECONDS : TRANSITION.HOLD_SECONDS)) {
+        begin('reveal', now);
       }
-      if (elapsed >= TRANSITION.HOLD_SECONDS) begin('reveal', now);
     } else if (phase === 'reveal') {
       canvas.style.background = '';
       const progress = Math.min(1, elapsed / TRANSITION.REVEAL_SECONDS);
@@ -151,11 +162,18 @@ export function createTransition(canvas: HTMLCanvasElement, onSettle: () => void
     frame = window.requestAnimationFrame(step);
   }
 
+  function start(): void {
+    canvas.hidden = false;
+    begin('cover', performance.now());
+    frame = window.requestAnimationFrame(step);
+  }
+
   return {
     run(next) {
       if (phase === 'reveal') return;
       if (phase === 'cover' || phase === 'hold') {
         swap = next;
+        waiting = false;
         return;
       }
       // Still under the page's opening cover, or not animating: swap at once.
@@ -164,9 +182,15 @@ export function createTransition(canvas: HTMLCanvasElement, onSettle: () => void
         return;
       }
       swap = next;
-      canvas.hidden = false;
-      begin('cover', performance.now());
-      frame = window.requestAnimationFrame(step);
+      start();
+    },
+    cover() {
+      if (phase !== 'idle' || covered || !animated()) return;
+      waiting = true;
+      start();
+    },
+    uncover() {
+      waiting = false;
     },
     reveal() {
       if (!covered || phase !== 'idle') return;

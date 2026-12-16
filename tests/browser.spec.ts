@@ -998,8 +998,8 @@ for (const role of ['hunter', 'creature'] as const) {
 }
 
 // The opening cover compiles the game's shaders on a map generated from the catalogues, so the wipe to
-// the room finds them all cached. That only works if what it compiles is what the real maps use, so
-// every shader a furnished map then links must be one the cover already did.
+// the room never waits for one. That only works if what it compiles is what the real maps use, and if it
+// is kept: compiling even the same shader again freezes Firefox. So no map may link anything after it.
 test('everything a furnished map draws was compiled under the opening cover', async ({ page }) => {
   const pageErrors: string[] = [];
   page.on('pageerror', (error) => pageErrors.push(String(error)));
@@ -1041,7 +1041,8 @@ test('everything a furnished map draws was compiled under the opening cover', as
 
   await page.goto('/');
   await expect(page.locator('#transition')).toBeHidden();
-  const compiledUnderCover = new Set(await programs());
+  const underCover = await programs();
+  const compiledUnderCover = new Set(underCover);
   expect(compiledUnderCover.size, 'the cover compiled the shaders').toBeGreaterThan(20);
 
   await openMenu(page, '#menu-room-section');
@@ -1065,7 +1066,90 @@ test('everything a furnished map draws was compiled under the opening cover', as
   await send({ type: 'exorcise' });
   await roundIs('ended');
 
-  const missed = (await programs()).filter((program) => !compiledUnderCover.has(program));
-  expect(missed.map((program) => /#define SHADER_NAME (\S+)/.exec(program)?.[1] ?? program.slice(0, 200)), 'shaders the warm-up map missed').toEqual([]);
+  const later = (await programs()).slice(underCover.length);
+  const names = (list: string[]) => list.map((program) => /#define SHADER_NAME (\S+)/.exec(program)?.[1] ?? program.slice(0, 200));
+  expect(names(later.filter((program) => !compiledUnderCover.has(program))), 'shaders the warm-up map missed').toEqual([]);
+  expect(names(later), 'shaders compiled again after the cover').toEqual([]);
   expect(pageErrors).toEqual([]);
+});
+
+// The game's socket with the server's answers held back until `answer`, for a slow connection.
+async function holdAnswers(page: Page) {
+  let holding = false;
+  let deliver: (() => void)[] = [];
+  let drop = () => {};
+  await page.routeWebSocket(/\/ws$/, (route) => {
+    const server = route.connectToServer();
+    server.onMessage((message) => {
+      if (holding) deliver.push(() => route.send(message));
+      else route.send(message);
+    });
+    drop = () => void route.close();
+  });
+  return {
+    hold() { holding = true; },
+    answer() {
+      holding = false;
+      for (const send of deliver) send();
+      deliver = [];
+    },
+    drop: () => drop(),
+  };
+}
+
+test('hosting wipes on the click and waits under cover for the room', async ({ page }) => {
+  const network = await holdAnswers(page);
+  await page.goto('/');
+  const wipe = page.locator('#transition');
+  await expect(wipe).toBeHidden();
+  network.hold();
+  await page.locator('#create').click();
+  await expect(wipe).toBeVisible({ timeout: 500 });
+  // Far longer than a wipe: still covered, with the title behind it.
+  await page.waitForTimeout(2000);
+  await expect(wipe).toBeVisible();
+  await expect(page.locator('#room-screen')).toBeHidden();
+  network.answer();
+  await expect(page.locator('#room-screen')).toBeVisible();
+  await expect(wipe).toBeHidden();
+
+  // Back to the title, and the connection goes while the next room is on its way: the title returns.
+  await page.locator('#leave-room').click();
+  await expect(page.locator('#title-screen')).toBeVisible();
+  await expect(wipe).toBeHidden();
+  network.hold();
+  await page.locator('#create').click();
+  await expect(wipe).toBeVisible();
+  await page.waitForTimeout(800);
+  network.drop();
+  await expect(wipe).toBeHidden();
+  await expect(page.locator('#title-screen')).toBeVisible();
+  await expect(page.locator('#status')).toContainText('Disconnected');
+});
+
+test('a wait with no answer gives the title back, and a wrong code never covers it', async ({ page }) => {
+  const network = await holdAnswers(page);
+  await page.goto('/');
+  const wipe = page.locator('#transition');
+  await expect(wipe).toBeHidden();
+  await page.evaluate(() => {
+    const shown = window as unknown as { wipes: number };
+    shown.wipes = 0;
+    const canvas = document.querySelector<HTMLCanvasElement>('#transition')!;
+    new MutationObserver(() => { if (!canvas.hidden) shown.wipes += 1; }).observe(canvas, { attributeFilter: ['hidden'] });
+  });
+  await page.locator('#code').fill('ZZZZ');
+  await page.locator('#join').click();
+  await expect(page.locator('#status')).toHaveText('No room has that code.');
+  expect(await page.evaluate(() => (window as unknown as { wipes: number }).wipes)).toBe(0);
+
+  network.hold();
+  await page.locator('#create').click();
+  await expect(wipe).toBeVisible();
+  await expect(wipe).toBeHidden({ timeout: 10_000 });
+  await expect(page.locator('#title-screen')).toBeVisible();
+  // The answer comes after all: the room opens as usual.
+  network.answer();
+  await expect(page.locator('#room-screen')).toBeVisible();
+  await expect(wipe).toBeHidden();
 });
