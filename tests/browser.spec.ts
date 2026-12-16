@@ -74,10 +74,11 @@ type Player = { page: Page; network: Network };
 // 5x5 patch of it), or the ember orange-red it glows while burning. Only meaningful while no
 // text overlay covers the arena. The HUD's paper colours would count too, so it is hidden for the
 // screenshot, and so are the Hunters' masks and rims (the debug menu's VFX toggles): the fox, hare,
-// stag and gilt masks are the burning Creature's orange-browns, and the rims any guest's colour.
+// stag and gilt masks are the burning Creature's orange-browns, and the rims any guest's colour. The
+// Creature's own red vision is off too.
 async function visiblePlayerColors(page: Page) {
   const showLooks = (shown: boolean) => page.locator('#vfx').evaluate((section, on) => {
-    for (const toggle of section.querySelectorAll<HTMLInputElement>('input[data-vfx="masks"], input[data-vfx="guestRims"]')) {
+    for (const toggle of section.querySelectorAll<HTMLInputElement>('input[data-vfx="masks"], input[data-vfx="guestRims"], input[data-vfx="creatureVision"]')) {
       toggle.checked = on;
       toggle.dispatchEvent(new Event('change'));
     }
@@ -546,7 +547,7 @@ test('five players fill a room, receive private roles, move, see only permitted 
     // night grade end each frame with a flat full-screen pass, so they are switched off while
     // the last program drawn is read, which is then the scene's own.
     for (const player of [hunters[0], creature]) {
-      const postEffects = [player.page.locator('[data-vfx="bloom"]'), player.page.locator('[data-vfx="grade"]')];
+      const postEffects = ['bloom', 'grade', 'creatureVision'].map((key) => player.page.locator(`[data-vfx="${key}"]`));
       await openMenu(player.page, '#vfx-section');
       for (const toggle of postEffects) await toggle.uncheck();
       await player.page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));

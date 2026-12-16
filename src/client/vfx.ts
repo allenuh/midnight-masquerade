@@ -31,6 +31,7 @@ import { TILE_SIZE } from '../shared/map/schema.js';
 // As a battery appears or is collected: a sparkle (particles.ts). On a burning Creature: flames,
 // and their flickering light on everything round it. On the Hunters: the masks their players wear, and the rims
 // in their colours.
+// On the Creature's player's screen only: the red vision (vision.ts).
 export const VFX = {
   outline: true,
   ditherShading: true,
@@ -46,6 +47,7 @@ export const VFX = {
   fire: true,
   masks: true,
   guestRims: true,
+  creatureVision: true,
 };
 export type VfxKey = keyof typeof VFX;
 
@@ -264,6 +266,7 @@ uniform float vfxShadowStrength;
 uniform float vfxDitherStart;
 uniform float vfxDitherWidth;
 uniform float vfxFade;
+uniform vec4 vfxSpectre;
 ${BURN_EDGE}
 ${BAYER_GLSL}
 ` + shader.fragmentShader.replace('#include <emissivemap_fragment>', /* glsl */ `#include <emissivemap_fragment>
@@ -272,6 +275,10 @@ ${BAYER_GLSL}
   float vfxLight = clamp((dot(normal, vfxLightDirection) - vfxDitherStart) / vfxDitherWidth, 0.0, 1.0);
   float vfxShade = vfxLight > vfxBayer4(gl_FragCoord.xy) ? 1.0 : vfxShadowStrength;
   totalEmissiveRadiance *= mix(1.0, vfxShade, vfxDitherShading);
+  if (vfxSpectre.x > 0.0) {
+    float away = 1.0 - abs(dot(normal, normalize(vViewPosition)));
+    totalEmissiveRadiance = totalEmissiveRadiance * vfxSpectre.y + vec3(vfxSpectre.z * pow(away, vfxSpectre.w));
+  }
   if (vfxBurn > 0.) {
     float edge = burnEdge();
     if (edge < 0.) discard;
@@ -280,12 +287,16 @@ ${BAYER_GLSL}
 }`);
 }
 
-// `fade` is the body's own dissolve uniform; without one it is always fully drawn.
-export function ditheredBody<T extends Material>(material: T, fade = { value: 1 }, burn = { value: 0 }): T {
+// `fade` is the body's own dissolve uniform; without one it is always fully drawn. `spectre` turns it into
+// the hollow shade the unseen Creature's player sees itself as (vision.ts): (on, paint, rim, rim curve).
+export function ditheredBody<T extends Material>(
+  material: T, fade = { value: 1 }, burn = { value: 0 }, spectre = { value: new Vector4() },
+): T {
   material.onBeforeCompile = (shader) => {
     ditheredBodyShader(shader);
     shader.uniforms.vfxFade = fade;
     shader.uniforms.vfxBurn = burn;
+    shader.uniforms.vfxSpectre = spectre;
   };
   return material;
 }

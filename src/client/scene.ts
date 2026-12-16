@@ -28,6 +28,7 @@ import {
   type Texture,
   TextureLoader,
   Vector3,
+  Vector4,
   WebGLRenderer,
   type AnimationAction,
 } from 'three';
@@ -57,11 +58,12 @@ import { createPost } from './post.js';
 import { buildProps, type PropModels } from './props.js';
 import { buildSurfaceMeshes, setPixelTextures, type SurfaceTextures } from './surface-meshes.js';
 import {
-  BATTERY_LIGHT, BATTERY_LIGHT_REACH, BATTERY_LIGHT_RAYS, BATTERY_LIGHT_UNIFORMS, BATTERY_SPAWN, FIRE_LIGHT, FIRE_LIGHT_RAYS, FIRE_LIGHT_REACH,
+  BATTERY_LIGHT, BATTERY_LIGHT_REACH, BATTERY_LIGHT_RAYS, BATTERY_LIGHT_UNIFORMS, BATTERY_SPAWN, CANDLE_LIGHT_UNIFORMS, FIRE_LIGHT, FIRE_LIGHT_RAYS, FIRE_LIGHT_REACH,
   FIRE_LIGHT_UNIFORMS, FLASHLIGHT, HUNTER_RENDER_ORDER, MAX_BATTERY_LIGHTS, OUTLINE_MATERIAL, POOL_RAYS, POOL_UNIFORMS, RIM_RENDER_ORDER, SHADING, VFX, VFX_UNIFORMS, BATTERY_BODY_UNIFORMS, MOTE_COUNT, MOTE_PIXELS,
   batteryChargeFlash, batterySpawnPose, createBatteryMaterial, createBeamMaterial, createBlobShadowMaterial, createGlowMaterial,
   createHaloMaterial, createMoteMaterial, createOutlineMaterial, createRimMaterial, ditheredBody, syncVfxUniforms,
 } from './vfx.js';
+import { VISION, VISION_COLORS } from './vision.js';
 
 type Snapshot = Extract<ServerMessage, { type: 'snapshot' }>;
 // Rays across the cone for the drawn flashlight fan. Purely visual resolution.
@@ -375,7 +377,7 @@ export function createScene(
 
   // Bloom, the night grade and a Hunter's fear effects (post.ts) between the rendered scene and
   // the canvas. The fear animator (fear.ts) eases the effects and keeps the heartbeat.
-  const post = createPost(renderer, scene, camera);
+  const post = createPost(renderer, scene, camera, world.floorY, world.wallHeight);
   const fear = createFear();
   const startTime = performance.now();
 
@@ -695,7 +697,8 @@ export function createScene(
   let creature: CreatureMesh | null = null;
   const creatureFade = { value: 0 };
   const creatureBurn = { value: 0 };
-  const creatureMaterial = ditheredBody(creatureModel.material.clone(), creatureFade, creatureBurn);
+  const creatureSpectre = { value: new Vector4() };
+  const creatureMaterial = ditheredBody(creatureModel.material.clone(), creatureFade, creatureBurn, creatureSpectre);
   const creatureOutline = createOutlineMaterial(creatureFade, creatureBurn);
   const creatureRingGeometry = new RingGeometry(GAMEPLAY.playerRadius + 2, GAMEPLAY.playerRadius + 6, 24);
   const creatureRingMaterial = new MeshBasicMaterial({ color: '#e46448', transparent: true });
@@ -824,6 +827,7 @@ export function createScene(
   // real passes, because a shader depends on what it draws into. The rest of that same render()
   // draws over it, so it never shows, and every frame after it resets what this switched on.
   let warmedUp = false;
+  let seeingRed = false;
   function warmUp(): void {
     props.update(performance.now() / 1000);
     const hunter = ensureHunter('H1');
@@ -850,6 +854,14 @@ export function createScene(
     // in the debug menu since the last frame.
     syncNight();
     syncVfxUniforms();
+    // The Creature's player sees through its red vision (vision.ts): for now always, revealed or not.
+    const vision = snapshot?.role === 'creature' && VFX.creatureVision;
+    seeingRed = vision;
+    creatureSpectre.value.set(vision ? 1 : 0, VISION.PAINT, VISION.RIM, VISION.RIM_CURVE);
+    if (vision) {
+      CANDLE_LIGHT_UNIFORMS.candleLightIntensity.value *= VISION.CANDLES;
+      CANDLE_LIGHT_UNIFORMS.candleLightMax.value *= VISION.CANDLES;
+    }
     if (renderScale !== VIEW.RENDER_SCALE) {
       renderScale = VIEW.RENDER_SCALE;
       renderer.setPixelRatio(pixelRatio());
@@ -934,6 +946,7 @@ export function createScene(
     const fearFrame = fear.update(feeling ?? { stage: 0, t: 0 }, deltaSeconds);
     if (selfView) post.setFear(fearFrame, fearFocus(selfView.position, selfView.down), (now - startTime) / 1000);
     else post.setFear({ ...fearFrame, active: false }, { x: 0.5, y: 0.5, scale: 1, lineX: 0.5, lineY: 0.5 }, 0);
+    post.setVision(vision, (now - startTime) / 1000);
     for (const view of snapshot?.hunters ?? []) {
       const mesh = ensureHunter(view.id);
       mesh.group.visible = true;
@@ -1173,5 +1186,9 @@ export function createScene(
     if (!keepRenderer) renderer.dispose();
   }
 
-  return { render, resize, dispose, previewSparkle, previewExorcism, renderer, aspect: CAMERA.aspect };
+  return {
+    render, resize, dispose, previewSparkle, previewExorcism, renderer, aspect: CAMERA.aspect,
+    // The colour beyond the map in the last frame, for the letterbox round the canvas.
+    get backdrop() { return seeingRed ? VISION_COLORS.RAMP_VOID : NIGHT.BACKGROUND_COLOR; },
+  };
 }

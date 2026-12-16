@@ -772,7 +772,8 @@ function start(
     }
     if (scene) debugMenu.frame(scene.renderer); // DEBUG-MENU
     // The letterbox round the game matches the night beyond the map.
-    if (letterbox !== NIGHT.BACKGROUND_COLOR) container.style.background = letterbox = NIGHT.BACKGROUND_COLOR;
+    const backdrop = scene?.backdrop ?? NIGHT.BACKGROUND_COLOR;
+    if (letterbox !== backdrop) container.style.background = letterbox = backdrop;
     animationFrame = window.requestAnimationFrame(draw);
   }
 

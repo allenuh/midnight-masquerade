@@ -30,7 +30,8 @@ export function cameraFor(world: World) {
       z: targetZ,
     },
     fieldOfView: FRAMING.fieldOfView,
-    near: 1,
+    // Far enough out for a precise depth buffer (vision.ts), and still in front of the cutscenes' close-ups.
+    near: 40,
     far: 5000,
   } as const;
 }
