@@ -520,7 +520,6 @@ test('five players fill a room, receive private roles, move, see only permitted 
       );
       await expect(hunter.page.locator('#battery-number')).toHaveText('100');
       await expect(hunter.page.locator('#battery-stage')).toHaveText('FULL');
-      await expect(hunter.page.locator('#creature-tag')).toHaveText('UNSEEN');
       await expect(hunter.page.locator('#hp-number')).toHaveText(String(GAMEPLAY.creature.maxHp));
       await expect(hunter.page.locator('#team')).toContainText(`${hunter.network.hunter().self}* ACTIVE`);
       await expect(hunter.page.locator('#proximity')).toHaveText('Proximity: SAFE');
@@ -533,7 +532,6 @@ test('five players fill a room, receive private roles, move, see only permitted 
     }
     await expect(creature.page.locator('#creature-state')).toHaveText('State: hidden');
     await expect(creature.page.locator('#hud-battery')).toBeHidden();
-    await expect(creature.page.locator('#creature-tag')).toHaveText('HIDDEN');
     await expect(creature.page.locator('#clock')).toHaveText(/^\d+:\d{2}$/);
     // The clock is authoritative and identical for both roles; the Creature has no battery.
     for (const player of players) await expect(player.page.locator('#timer')).toHaveText(/^Time: \d+:\d{2}$/);
@@ -621,8 +619,13 @@ test('five players fill a room, receive private roles, move, see only permitted 
     await expect(creature.page.locator('#creature-state')).toHaveText('State: SPRINTING');
     await expect.poll(async () => (await visiblePlayerColors(hunters[0].page)).creaturePixels).toBeGreaterThan(20);
     await hunters[0].page.screenshot({ path: testInfo.outputPath('hunter-sprint.png') });
+    // Its own red vision clears while it is seen and comes back once it is hidden. The letterbox takes its
+    // colour from it (a mix with the night's), and lies outside the 3D picture, where a page can read it.
+    const redVision = () => creature.page.locator('#arena-container').evaluate((box) => box.style.background.includes('100%'));
+    await expect.poll(redVision).toBe(false);
     await creature.page.keyboard.up('Space');
     for (const hunter of hunters) await expect.poll(() => 'creature' in hunter.network.hunter()).toBe(false);
+    await expect.poll(redVision).toBe(true);
     await expect.poll(async () => (await visiblePlayerColors(hunters[0].page)).creaturePixels).toBe(0);
     for (const hunter of hunters) await expect(hunter.page.locator('#creature-state')).toHaveText('Creature: hidden');
     expect(hunters[0].network.hunter().creatureHp).toBe(GAMEPLAY.creature.maxHp);

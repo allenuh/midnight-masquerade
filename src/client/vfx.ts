@@ -277,7 +277,7 @@ ${BAYER_GLSL}
   totalEmissiveRadiance *= mix(1.0, vfxShade, vfxDitherShading);
   if (vfxSpectre.x > 0.0) {
     float away = 1.0 - abs(dot(normal, normalize(vViewPosition)));
-    totalEmissiveRadiance = totalEmissiveRadiance * vfxSpectre.y + vec3(vfxSpectre.z * pow(away, vfxSpectre.w));
+    totalEmissiveRadiance = mix(totalEmissiveRadiance, totalEmissiveRadiance * vfxSpectre.y + vec3(vfxSpectre.z * pow(away, vfxSpectre.w)), vfxSpectre.x);
   }
   if (vfxBurn > 0.) {
     float edge = burnEdge();
@@ -288,7 +288,7 @@ ${BAYER_GLSL}
 }
 
 // `fade` is the body's own dissolve uniform; without one it is always fully drawn. `spectre` turns it into
-// the hollow shade the unseen Creature's player sees itself as (vision.ts): (on, paint, rim, rim curve).
+// the hollow shade the unseen Creature's player sees itself as (vision.ts): (how far, paint, rim, rim curve).
 export function ditheredBody<T extends Material>(
   material: T, fade = { value: 1 }, burn = { value: 0 }, spectre = { value: new Vector4() },
 ): T {

@@ -28,6 +28,8 @@ import { FullScreenQuad, Pass } from 'three/examples/jsm/postprocessing/Pass.js'
 //   SMOULDER_SPEED.
 // - FRAME: the picture sinks into RAMP_VOID over this share of the view height at its edges, so it meets the
 //   letterbox without a seam.
+// - The vision rises over HIDE_SECONDS once the Creature is unseen, and clears over SEEN_SECONDS once it is
+//   seen (scene.ts): clearing is the warning, so it is the quicker.
 export const VISION = {
   EXPOSURE: 1.1,
   RAMP_GAMMA: 0.5,
@@ -50,6 +52,8 @@ export const VISION = {
   SMOULDER_SIZE: 0.22,
   SMOULDER_SPEED: 0.25,
   FRAME: 0.1,
+  HIDE_SECONDS: 0.7,
+  SEEN_SECONDS: 0.35,
 };
 export const VISION_COLORS = {
   RAMP_VOID: '#070103',
@@ -161,6 +165,7 @@ uniform mat4 toWorld;
 uniform vec2 rise; // the floor's height, and the walls' above it
 uniform float aspect;
 uniform float time;
+uniform float blend; // how far the vision has risen over the ordinary picture
 uniform float EXPOSURE;
 uniform float RAMP_GAMMA;
 uniform float HAZE_STRENGTH;
@@ -233,7 +238,10 @@ void main() {
   color = mix(color, max(color, LINE_COLOR), LINE_STRENGTH * texture2D(tLines, vUv).r);
   vec2 inset = min(vUv, 1.0 - vUv) * vec2(aspect, 1.0);
   color = mix(RAMP_VOID, color, smoothstep(0.0, max(FRAME, 1e-4), min(inset.x, inset.y)));
-  gl_FragColor = vec4(color, texel.a);
+  // Mixed as square roots, close to how the eye sees brightness: in linear light the bright outlines would
+  // all but appear at the first step and the dark rooms only at the last.
+  color = mix(sqrt(max(texel.rgb, vec3(0.0))), sqrt(max(color, vec3(0.0))), blend);
+  gl_FragColor = vec4(color * color, texel.a);
 }`;
 
 type Numbers = keyof typeof VISION;
@@ -245,6 +253,7 @@ const step = (fragmentShader: string, uniforms: ShaderMaterial['uniforms']) => n
 // Goes straight after the RenderPass, whose target must have a depth texture.
 export class VisionPass extends Pass {
   time = 0;
+  blend = 1;
   ring: FearRing | null = null;
   private lastTime = 0;
   private readonly lines = new WebGLRenderTarget(1, 1, {
@@ -260,7 +269,7 @@ export class VisionPass extends Pass {
   private readonly picture = step(PICTURE_FRAGMENT, {
     tDiffuse: { value: null as Texture | null }, tLines: { value: this.lines.texture }, tGlow: { value: this.glow.texture },
     tDepth: { value: null as Texture | null }, toWorld: { value: new Matrix4() }, rise: { value: new Vector2(0, 1) },
-    aspect: { value: 1 }, time: { value: 0 },
+    aspect: { value: 1 }, time: { value: 0 }, blend: { value: 1 },
     ringAt: { value: new Vector3() }, ringReach: { value: new Vector3() }, ringBeat: { value: new Vector2() },
     ...Object.fromEntries(Object.entries(FEAR_RING).map(([key, value]) => [key, { value }])),
     ...numbers('EXPOSURE', 'RAMP_GAMMA', 'HAZE_STRENGTH', 'HAZE_CURVE', 'LINE_STRENGTH', 'GLOW_STRENGTH', 'SMOULDER', 'SMOULDER_SIZE', 'SMOULDER_SPEED', 'FRAME'),
@@ -305,6 +314,7 @@ export class VisionPass extends Pass {
     this.syncRing(picture);
     // Wrapped, so the noise's input stays small over a long evening.
     picture.time.value = this.time % 3600;
+    picture.blend.value = this.blend;
     draw(this.picture, this.renderToScreen ? null : writeBuffer);
   }
 

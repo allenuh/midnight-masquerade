@@ -1672,30 +1672,16 @@ canvas {
   text-align: right;
 }
 
-#creature-tag,
 #creature-note {
   display: inline-block;
   padding: 4px 10px;
-  color: var(--text);
-  font-size: 14px;
-  font-weight: 700;
-  letter-spacing: 0.16em;
-  transform: rotate(-2deg);
-  clip-path: polygon(2% 0, 100% 6%, 98% 100%, 0 94%);
-}
-
-#creature-tag[data-tone='quiet'] { background: var(--ink); color: var(--muted); }
-#creature-tag[data-tone='gold'] { background: var(--gold); }
-#creature-tag[data-tone='orange'] { background: var(--orange); }
-#creature-tag[data-tone='pink'] { background: var(--pink); }
-#creature-tag[data-tone='powder'] { background: var(--powder); }
-
-#creature-note {
-  margin-top: -4px;
   background: var(--ink);
   color: var(--cream);
   font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
   transform: rotate(1deg);
+  clip-path: polygon(2% 0, 100% 6%, 98% 100%, 0 94%);
 }
 
 /* Battery: bottom left. The stage colours the fill and the tag. */

@@ -157,6 +157,7 @@ add('Creature vision', 'vision.ts', 'VISION', VISION, {
   CREASE_FROM: [0, 10, 0.1], CREASE_TO: [0, 10, 0.1], CREASE_STRENGTH: unit,
   GLOW_RADIUS: [0.001, 0.06, 0.001], GLOW_STRENGTH: intensity,
   SMOULDER: unit, SMOULDER_SIZE: [0.02, 1, 0.01], SMOULDER_SPEED: [0, 2, 0.01], FRAME: [0, 0.5, 0.01],
+  HIDE_SECONDS: [0, 3, 0.05], SEEN_SECONDS: [0, 3, 0.05],
 });
 
 add('Creature fear ring', 'vision.ts', 'FEAR_RING', FEAR_RING, {

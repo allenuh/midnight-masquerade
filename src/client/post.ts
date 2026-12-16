@@ -293,7 +293,8 @@ export type FearFocus = { x: number; y: number; scale: number; lineX: number; li
 
 export type Post = {
   render: () => void; warmUp: () => void; setFear: (frame: FearFrame, focus: FearFocus, time: number) => void;
-  setVision: (on: boolean, time: number, ring: FearRing | null) => void;
+  // `blend` is how far the red vision has risen over the ordinary picture: 0 is off, 1 is all red.
+  setVision: (blend: number, time: number, ring: FearRing | null) => void;
   setSize: (width: number, height: number) => void; dispose: () => void;
 };
 
@@ -362,8 +363,9 @@ export function createPost(renderer: WebGLRenderer, scene: Scene, camera: Perspe
         uniforms[key].value = frame[key];
       }
     },
-    setVision(on, time, ring) {
-      vision.enabled = on;
+    setVision(blend, time, ring) {
+      vision.enabled = blend > 0;
+      vision.blend = blend;
       vision.time = time;
       vision.ring = ring;
     },
