@@ -20,6 +20,7 @@ import { createMaskPicker } from './mask-picker.js';
 import { createMaskPreview } from './mask-preview.js';
 import { saveColour, savedColour } from './colours.js';
 import { saveMask, savedMask } from './masks.js';
+import { createNameField, saveName, savedName } from './names.js';
 import { MASK_IDS, seatMask, type MaskId } from '../shared/masks.js';
 import { warmUpMap } from './warm-up-map.js';
 import { debugRoom } from './debug-room.js'; // DEBUG-ROOM
@@ -204,6 +205,14 @@ function start(
     saveColour(colour);
     send({ type: 'look', mask, colour });
   });
+  // A new name, likewise. It shows at once; the room message that answers says the same. One still being
+  // typed when the round starts is dropped.
+  const nameField = createNameField((name) => {
+    if (!room || snapshot) return;
+    saveName(name);
+    send({ type: 'name', name });
+    nameField.show(name, room.seat);
+  });
   // The result overlay comes first; the Gazette only once a player asks for it.
   let gazetteOpen = false;
   // The screen on show and the snapshot it is drawn from. When the state calls for another screen
@@ -250,7 +259,7 @@ function start(
 
   function joinRoom(code: string): void {
     const normalized = code.trim().toUpperCase();
-    if (normalized) send({ type: 'join', code: normalized, mask: savedMask(), colour: savedColour() });
+    if (normalized) send({ type: 'join', code: normalized, mask: savedMask(), colour: savedColour(), name: savedName() });
   }
 
   // The between-round tuning table, one row per tunable from the shared table: the
@@ -393,18 +402,22 @@ function start(
     roomScreen.hidden = room === null;
     menu.hidden = !connected || room !== null || closedReason !== null;
     createButton.disabled = joinButton.disabled = !connected;
+    if (!room || inRound) nameField.cancel();
     if (room) {
       setRoomCode(roomText, room.code);
       inviteLink.value = `${location.origin}${location.pathname}?room=${room.code}`;
-      const guests = `${room.players}:${room.dummies}:${room.seat}:${room.masks.join()}:${room.colours.join()}`;
+      // This guest's own name is left out: the name field shows it, below. A new one must not redraw the
+      // list, as leaving the field by clicking Change look sends it, and would replace the button mid-click.
+      const others = room.names.filter((_, seat) => seat !== room!.seat);
+      const guests = `${room.players}:${room.dummies}:${room.seat}:${room.masks.join()}:${room.colours.join()}:${others.join()}`;
       if (guestList.dataset.guests !== guests) {
-        // Redrawing replaces the row with the focused Change look button: put focus back on the new one.
-        const hadFocus = document.activeElement?.id === 'change-look';
+        // Redrawing replaces the row with the focused button: put focus back on the new one.
+        const focused = guestList.contains(document.activeElement) ? document.activeElement!.id : '';
         guestList.dataset.guests = guests;
-        const shownRoom = room;
-        renderGuests(guestList, room, PLAYER_COUNT, () => maskPicker.show(shownRoom));
-        if (hadFocus) element('#change-look').focus();
+        renderGuests(guestList, room, PLAYER_COUNT, nameField, () => room && maskPicker.show(room));
+        if (focused) element(`#${focused}`).focus();
       }
+      nameField.show(room.names[room.seat], room.seat);
       // The masks the round will need, fetched while the guests gather.
       for (const mask of room.masks) void loadMaskModel(mask).catch(() => {});
     }
@@ -632,7 +645,7 @@ function start(
     if (document.hidden) releaseInput();
   });
 
-  createButton.addEventListener('click', () => send({ type: 'create', mask: savedMask(), colour: savedColour() }));
+  createButton.addEventListener('click', () => send({ type: 'create', mask: savedMask(), colour: savedColour(), name: savedName() }));
   joinForm.addEventListener('submit', (event) => {
     event.preventDefault();
     joinRoom(codeInput.value);

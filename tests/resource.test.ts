@@ -490,7 +490,11 @@ test('the result tallies count the time a flashlight was on the Creature and eac
   step(game);
   assert.equal(game.result, 'expired');
   const tenths = (ticks: number) => Math.round(ticks * STEP_SECONDS * 10) / 10;
-  const expected = { caught: 0, revived: 0, batteries: 0, lit: tenths(15), flashlight: { H1: tenths(21), H2: 0, H3: 0, H4: 0 } };
+  const { name, look } = game.creature!;
+  const expected = {
+    caught: 0, revived: 0, batteries: 0, lit: tenths(15), flashlight: { H1: tenths(21), H2: 0, H3: 0, H4: 0 },
+    culprit: { name, mask: look.mask, colour: look.colour },
+  };
   assert.deepEqual(creatureView(game).stats, expected);
   assert.deepEqual(hunterView(game, 2).stats, expected);
   assertHunterPayload(hunterView(game));

@@ -15,7 +15,7 @@ const HUNTER_KEYS = [
   'type', 'role', 'roundId', 'roundState', 'result', 'hunters', 'timeRemaining', 'pickups',
   'self', 'proximity', 'dread', 'creatureHp',
 ].sort();
-const HUNTER_VIEW_KEYS = ['id', 'mask', 'colour', 'position', 'facing', 'light', 'battery', 'down', 'revive'].sort();
+const HUNTER_VIEW_KEYS = ['id', 'name', 'mask', 'colour', 'position', 'facing', 'light', 'battery', 'down', 'revive'].sort();
 const PLAYER_COUNT = GAMEPLAY.players.hunters + 1;
 const groundedY = GAMEPLAY.arena.floorY + GAMEPLAY.playerRadius;
 const MAX_BATTERY = GAMEPLAY.battery.max;
@@ -372,13 +372,48 @@ test('five players fill a room, receive private roles, move, see only permitted 
     await expect(host.page.locator('#players')).toHaveText(`2 / ${PLAYER_COUNT}`);
     await expect(host.page.locator('#guest-list li').nth(1)).toHaveText('Guest 2The FoxARRIVED');
 
+    // Names: each guest clicks theirs in their own row. The box takes only what a name may hold, and Enter
+    // gives it to everyone; Escape leaves it alone.
+    const nameBox = (player: Player) => player.page.locator('#name-input');
+    const rowName = (player: Player, seat: number) => player.page.locator('#guest-list li').nth(seat).locator('.guest-name:visible');
+    await second.page.locator('#edit-name').click();
+    await expect(nameBox(second)).toBeFocused();
+    await expect(nameBox(second)).toHaveAttribute('placeholder', 'Guest 2');
+    await second.page.keyboard.type('Jos\u00e9 <!> the 3rd');
+    await expect(nameBox(second)).toHaveValue('Jose the 3rd');
+    await second.page.keyboard.press('Enter');
+    await expect(nameBox(second)).toBeHidden();
+    await expect(rowName(second, 1)).toHaveText('Jose the 3rd');
+    await expect(rowName(host, 1)).toHaveText('Jose the 3rd');
+    await second.page.locator('#edit-name').click();
+    await second.page.keyboard.type('Nobody');
+    await second.page.keyboard.press('Escape');
+    await expect(rowName(second, 1)).toHaveText('Jose the 3rd');
+    // Someone else's change redraws the list round the box: the host keeps typing. Leaving the box keeps
+    // the name, and the click that left it still works.
+    await host.page.locator('#edit-name').click();
+    await host.page.keyboard.type('Sa');
+    await second.page.locator('#edit-name').click();
+    await second.page.keyboard.type('Montgomery');
+    await second.page.keyboard.press('Enter');
+    await expect(rowName(host, 1)).toHaveText('Montgomery');
+    await expect(nameBox(host)).toBeFocused();
+    await host.page.keyboard.type('m');
+    await host.page.locator('#change-look').click();
+    await expect(host.page.locator('#mask-picker')).toBeVisible();
+    await expect(host.page.locator('#picker-tiles .picker-tile.taken .picker-tag')).toHaveText('MONTGOMERY');
+    await host.page.keyboard.press('Escape');
+    await expect(host.page.locator('#mask-picker')).toBeHidden();
+    await expect(rowName(second, 0)).toHaveText('Sam');
+    expect(await host.page.evaluate(() => localStorage.getItem('name'))).toBe('Sam');
+
     // The mask picker: the host's mask can be looked at but not worn; another can, and everyone sees it.
     await second.page.locator('#change-look').click();
     await expect(second.page.locator('#mask-picker')).toBeVisible();
     await expect(second.page.locator('#picker-wear')).toHaveText('SELECTED');
-    await second.page.getByRole('button', { name: 'The Hare, mask 1 of 3, worn by guest 1' }).click();
+    await second.page.getByRole('button', { name: 'The Hare, mask 1 of 3, worn by Sam' }).click();
     await expect(second.page.locator('#picker-wear')).toBeDisabled();
-    await expect(second.page.locator('#picker-wear')).toHaveText('WORN BY GUEST 1');
+    await expect(second.page.locator('#picker-wear')).toHaveText('WORN BY SAM');
     await second.page.getByRole('button', { name: 'The Lamb, mask 2 of 3' }).click();
     await expect(second.page.locator('#picker-name')).toHaveAttribute('aria-label', 'The Lamb');
     await expect(second.page.locator('#picker-wear')).toHaveText('Select');
@@ -396,7 +431,7 @@ test('five players fill a room, receive private roles, move, see only permitted 
     await expect(second.page.locator('#mask-picker')).toBeVisible();
     // The colours: the host's cannot be chosen, another can, and Select takes it along with the mask.
     const seal = (label: string) => second.page.locator('#picker-seals').getByRole('button', { name: label, exact: true });
-    await expect(seal('Yellow, taken by guest 1')).toBeDisabled();
+    await expect(seal('Yellow, taken by Sam')).toBeDisabled();
     await expect(seal('Orange, yours')).toHaveAttribute('aria-pressed', 'true');
     await seal('Purple').click();
     await expect(seal('Purple')).toHaveAttribute('aria-pressed', 'true');
@@ -408,7 +443,7 @@ test('five players fill a room, receive private roles, move, see only permitted 
     await expect(second.page.locator('#mask-picker')).toBeVisible();
     await second.page.keyboard.press('Escape');
     await expect(second.page.locator('#mask-picker')).toBeHidden();
-    await expect(host.page.locator('#guest-list li').nth(1)).toHaveText('Guest 2The LambARRIVED');
+    await expect(host.page.locator('#guest-list li').nth(1)).toHaveText('MontgomeryThe LambARRIVED');
     expect(await second.page.evaluate(() => localStorage.getItem('mask'))).toBe('lamb_b');
     expect(await second.page.evaluate(() => localStorage.getItem('colour'))).toBe('purple');
     await expect(host.page.locator('#guest-list li').nth(1).locator('.guest-name')).toHaveCSS('color', 'rgb(167, 125, 210)');
@@ -480,7 +515,7 @@ test('five players fill a room, receive private roles, move, see only permitted 
     for (const hunter of hunters) {
       const own = hunter.network.hunter();
       await expect(hunter.page.locator('#team-cards .team-card.you')).toHaveText(
-        `${maskName(own.hunters.find((view) => view.id === own.self)!.mask).replace(/^The /, '')}YOU`,
+        `${['Sam', 'Montgomery', 'Guest 3', 'Guest 4', 'Guest 5'][players.indexOf(hunter)]}YOU`,
       );
       await expect(hunter.page.locator('#battery-number')).toHaveText('100');
       await expect(hunter.page.locator('#battery-stage')).toHaveText('FULL');
@@ -797,6 +832,10 @@ test('Hunters reveal and damage the Creature, a downed Hunter is revived by a te
     await expect(b.page.locator('#gazette')).toBeVisible();
     await expect(b.page.locator('#gazette-headline')).toHaveText('Creature exorcised at the midnight ball');
     await expect(b.page.locator('#gazette-stats')).toContainText(`LIGHT ON IT${stats.lit.toFixed(1)} s`);
+    // Everyone by name: the Hunters with their flashlight times, then whoever the Creature was.
+    await expect(b.page.locator('#gazette-guests .gazette-name')).toHaveText([
+      ...creature.network.creature().hunters.map((hunter) => hunter.name), `Guest ${players.indexOf(creature) + 1}`,
+    ]);
     await b.page.screenshot({ path: testInfo.outputPath('gazette.png') });
     await b.page.locator('#close-gazette').click();
     await expect(b.page.locator('#gazette')).toBeHidden();

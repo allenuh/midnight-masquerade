@@ -21,12 +21,15 @@ export type Position = { x: number; y: number; z: number };
 export type InputState = { up: boolean; down: boolean; left: boolean; right: boolean; light: boolean };
 
 // `mask` and `colour` on create and join are the ones this device wore last (kept in localStorage): the
-// guest gets each if nobody else has it, else their seat's own (src/shared/masks.ts, colours.ts).
+// guest gets each if nobody else has it, else their seat's own (src/shared/masks.ts, colours.ts). `name`
+// is kept there too; the server cleans it (src/shared/names.ts).
 export type ClientMessage =
-  | { type: 'create'; mask?: MaskId; colour?: ColourId }
-  | { type: 'join'; code: string; mask?: MaskId; colour?: ColourId }
+  | { type: 'create'; mask?: MaskId; colour?: ColourId; name?: string }
+  | { type: 'join'; code: string; mask?: MaskId; colour?: ColourId; name?: string }
   // In the lobby only: wear this mask and colour, if nobody else has either.
   | { type: 'look'; mask: MaskId; colour: ColourId }
+  // In the lobby only: go by this name, or by the seat's ("Guest 2") if it is empty.
+  | { type: 'name'; name: string }
   // Host only: starts a round (or restarts the current one) once the room is full.
   | { type: 'start' }
   // Host only, and only between rounds: switch the room to another catalogued map.
@@ -45,7 +48,7 @@ export type ClientMessage =
   // DEBUG-MENU: host only, while a round runs: bring the Creature's HP to zero, as a kill would.
   | { type: 'exorcise' }
   // DEBUG-ROOM: a room that can start without a full party, and its start with the host's role.
-  | { type: 'debugCreate'; mask?: MaskId; colour?: ColourId }
+  | { type: 'debugCreate'; mask?: MaskId; colour?: ColourId; name?: string }
   | { type: 'debugStart'; role: DebugRole };
 
 // DEBUG-ROOM: the role the host takes in a debug room (src/server/debug-room.ts).
@@ -56,6 +59,8 @@ export type DebugRole = 'hunter' | 'creature' | 'random';
 // state. Never a proximity band or anything about the Creature.
 export type HunterView = {
   id: HunterId;
+  // What this Hunter's player goes by: their name, or their seat's ("Guest 2").
+  name: string;
   // The mask this Hunter's player wears and the colour they are known by, chosen in the lobby.
   mask: MaskId;
   colour: ColourId;
@@ -94,6 +99,8 @@ export type RoomMessage = {
   // Each guest's mask, and each guest's colour, by seat. No two are the same.
   masks: MaskId[];
   colours: ColourId[];
+  // Each real guest's name by seat, '' for one who gave none. Two may be the same.
+  names: string[];
   // DEBUG-ROOM: in a test lobby, the dummies sitting in the seats after the `players` real ones
   // (their masks and colours follow in `masks` and `colours`). 0 in any other room.
   dummies: number;
@@ -108,12 +115,14 @@ export type ErrorMessage = { type: 'error'; reason: 'not-found' | 'full' | 'host
 // A finished round's tallies for the result screen, the same for every player. Seconds are to a
 // tenth. `caught` counts every tag (a Hunter revived and caught again counts twice), `lit` is the
 // time any flashlight was on the Creature, and `flashlight` each Hunter's time with its beam on.
+// `culprit` is the guest who played the Creature: who they were, never where.
 export type RoundSummary = {
   caught: number;
   revived: number;
   batteries: number;
   lit: number;
   flashlight: Record<HunterId, number>;
+  culprit: { name: string; mask: MaskId; colour: ColourId };
 };
 
 type RoundSnapshot = {

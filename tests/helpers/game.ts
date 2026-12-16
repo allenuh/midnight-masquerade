@@ -117,7 +117,7 @@ export const CREATURE_PAYLOAD_KEYS = [
   'creature', 'facing', 'hp', 'lit', 'revealed', 'staggered',
   'staggerCooldown', 'sprinting', 'sprintCooldown', 'attackCooldown', 'burning', 'burnRemaining',
 ].sort();
-export const HUNTER_VIEW_KEYS = ['id', 'mask', 'colour', 'position', 'facing', 'light', 'battery', 'down', 'revive'].sort();
+export const HUNTER_VIEW_KEYS = ['id', 'name', 'mask', 'colour', 'position', 'facing', 'light', 'battery', 'down', 'revive'].sort();
 
 // The optional `catch` key, in either role's payload, present only while a catch cutscene plays:
 // which Hunter, and the seconds since the catch.
@@ -144,7 +144,10 @@ export function assertStatsPayload(payload: { roundState?: unknown; stats?: unkn
   assert.equal('stats' in payload, payload.roundState === 'ended', 'the tallies are sent once the round has ended');
   if (!('stats' in payload)) return;
   const stats = payload.stats as Record<string, unknown>;
-  assert.deepEqual(Object.keys(stats).sort(), ['batteries', 'caught', 'flashlight', 'lit', 'revived']);
+  assert.deepEqual(Object.keys(stats).sort(), ['batteries', 'caught', 'culprit', 'flashlight', 'lit', 'revived']);
+  // Who played the Creature, and nothing of where it was.
+  assert.deepEqual(Object.keys(stats.culprit as object).sort(), ['colour', 'mask', 'name']);
+  for (const value of Object.values(stats.culprit as object)) assert.equal(typeof value, 'string');
   for (const key of ['caught', 'revived', 'batteries']) assert.ok(Number.isInteger(stats[key]) && (stats[key] as number) >= 0);
   const tenth = (value: unknown) => typeof value === 'number' && value >= 0 && Math.abs(value * 10 - Math.round(value * 10)) < 1e-9;
   assert.ok(tenth(stats.lit));

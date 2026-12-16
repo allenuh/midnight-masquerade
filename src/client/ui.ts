@@ -5,10 +5,12 @@ import { flashlightStage } from '../shared/flashlight.js';
 import { GAMEPLAY } from '../shared/gameplay-config.js';
 import type { ColourId } from '../shared/colours.js';
 import { maskName, type MaskId } from '../shared/masks.js';
+import { guestName } from '../shared/names.js';
 import type { HunterId, RoomMessage, RoundResult, ServerMessage } from '../shared/protocol.js';
 import type { Tuning } from '../shared/tuning.js';
 import { dress } from './colours.js';
 import { maskIconUrl } from './masks.js';
+import { fitText, type NameField } from './names.js';
 import { TRANSITION } from './transition.js';
 
 type Snapshot = Extract<ServerMessage, { type: 'snapshot' }>;
@@ -163,10 +165,16 @@ export function setRoomCode(target: HTMLElement, code: string): void {
 
 // The guest list: the seats filled so far in join order (the host is always the first), each with
 // the mask its guest wears and their name in their colour, then the empty seats. This client's own
-// row has the button that opens the picker (`onChangeLook`).
-export function renderGuests(list: HTMLElement, room: RoomMessage, seats: number, onChangeLook: () => void): void {
+// row has their name to change (`nameField`, drawn by main.ts) and the button that opens the picker
+// (`onChangeLook`). While they type, that row stays as it is and the others are redrawn round it.
+export function renderGuests(list: HTMLElement, room: RoomMessage, seats: number, nameField: NameField, onChangeLook: () => void): void {
+  const typing = nameField.editing ? nameField.element.closest('li') : null;
   const rows: HTMLLIElement[] = [];
   for (let seat = 0; seat < seats; seat++) {
+    if (typing && seat === room.seat) {
+      rows.push(typing);
+      continue;
+    }
     const row = document.createElement('li');
     const state = document.createElement('span');
     state.className = 'guest-state';
@@ -180,15 +188,17 @@ export function renderGuests(list: HTMLElement, room: RoomMessage, seats: number
       text.className = 'guest-text';
       const nameLine = document.createElement('span');
       nameLine.className = 'guest-name-line';
-      const name = document.createElement('span');
-      name.className = 'guest-name';
-      name.textContent = `Guest ${seat + 1}`;
-      nameLine.append(name);
       if (you) {
+        nameLine.append(nameField.element);
         const tag = document.createElement('span');
         tag.className = 'guest-tag';
         tag.textContent = seat === 0 ? 'HOST (YOU)' : '(YOU)';
         nameLine.append(tag);
+      } else {
+        const name = document.createElement('span');
+        name.className = 'guest-name';
+        name.textContent = guestName(room.names[seat], seat);
+        nameLine.append(name);
       }
       const animal = document.createElement('span');
       animal.className = 'guest-mask';
@@ -233,11 +243,18 @@ export function renderGuests(list: HTMLElement, room: RoomMessage, seats: number
     }
     rows.push(row);
   }
-  list.replaceChildren(...rows);
+  if (typing?.parentElement !== list) {
+    list.replaceChildren(...rows);
+    return;
+  }
+  // Taking the row out, even to put it straight back, would end the typing.
+  for (const row of [...list.children]) if (row !== typing) row.remove();
+  typing.before(...rows.slice(0, room.seat));
+  typing.after(...rows.slice(room.seat + 1));
 }
 
-// A mask's icon (art/mask_ui_assets.py) in its guest's colour, as a picture. Its name is always written
-// beside it.
+// A mask's icon (art/mask_ui_assets.py) in its guest's colour, as a picture. The animal or the guest is
+// always written beside it.
 export function maskImage(mask: MaskId, colour: ColourId, className: string): HTMLImageElement {
   const image = document.createElement('img');
   image.className = className;
@@ -272,6 +289,9 @@ const CLOCK_TILES: Record<'normal' | 'final', [Swatch, Face, number, number][]> 
   final: [['wine', 'bodoni', 66, -2], ['pink', 'alfa', 60, 3], ['inkPink', 'rye', 48, 2], ['wine', 'abril', 64, -4], ['pink', 'bungee', 58, 3]],
 };
 
+// The room a card has for a name (style.css, .team-card).
+const TEAM_NAME_WIDTH = 88;
+
 export function createHud() {
   const hud = element('#game-hud');
   const teamCards = element('#team-cards');
@@ -293,7 +313,7 @@ export function createHud() {
   setTiles(element('#creature-title'), [THE_CREATURE]);
 
   // One card per Hunter, made once and restyled from each snapshot.
-  // Each shows the mask its Hunter wears, and its name in their colour: the two say who they are.
+  // Each shows the mask its Hunter wears, and the guest's name in their colour: the two say who they are.
   const cards = new Map<HunterId, { card: HTMLElement; name: HTMLElement; state: HTMLElement; bar: HTMLElement; fill: HTMLElement; icon: HTMLImageElement }>();
   for (const id of ['H1', 'H2', 'H3', 'H4'] as const) {
     const card = document.createElement('div');
@@ -340,16 +360,17 @@ export function createHud() {
         const percent = Math.floor(hunter.revive * 100);
         card.classList.toggle('you', hunter.id === self);
         card.classList.toggle('down', hunter.down);
-        name.textContent = maskName(hunter.mask).replace(/^The /, '');
         state.textContent = hunter.down ? `DOWN · ${percent}%` : hunter.id === self ? 'YOU' : 'ACTIVE';
         bar.hidden = !hunter.down;
         bar.setAttribute('aria-label', `Revive progress ${percent} percent`);
         fill.style.width = `${percent}%`;
-        const look = `${hunter.mask}:${hunter.colour}`;
+        const look = `${hunter.mask}:${hunter.colour}:${hunter.name}`;
         if (card.dataset.look !== look) {
           card.dataset.look = look;
           dress(card, hunter.colour);
+          fitText(name, hunter.name, 14, TEAM_NAME_WIDTH);
           icon.src = maskIconUrl(hunter.mask, hunter.colour);
+          icon.alt = maskName(hunter.mask);
         }
       }
 
@@ -492,6 +513,9 @@ function statList(target: HTMLElement, entries: [string, string][]): void {
   }));
 }
 
+// The room the Gazette has for a name (style.css, #gazette-guests).
+const GAZETTE_NAME_WIDTH = 128;
+
 // The result: first the overlay over the stilled game, then, on request, the fullscreen Gazette.
 // The host gets Play again and Back to the lobby in both; everyone else is told to wait.
 export function createResult() {
@@ -504,7 +528,7 @@ export function createResult() {
   const gazetteReason = element('#gazette-reason');
   const gazetteHeadline = element('#gazette-headline');
   const gazetteStats = element('#gazette-stats');
-  const gazetteFlashlight = element('#gazette-flashlight');
+  const gazetteGuests = element('#gazette-guests');
   let drawn = '';
 
   return {
@@ -527,7 +551,7 @@ export function createResult() {
       const creatureWon = result !== 'defeated';
       const hp = Math.ceil(snapshot.role === 'hunter' ? snapshot.creatureHp : snapshot.hp);
       const played = Math.max(0, (room?.tuning.matchSeconds ?? snapshot.timeRemaining) - snapshot.timeRemaining);
-      const stats = snapshot.stats ?? { caught: 0, revived: 0, batteries: 0, lit: 0, flashlight: { H1: 0, H2: 0, H3: 0, H4: 0 } };
+      const stats = snapshot.stats ?? { caught: 0, revived: 0, batteries: 0, lit: 0, flashlight: { H1: 0, H2: 0, H3: 0, H4: 0 }, culprit: null };
 
       setTiles(overlayTitle, creatureWon ? CREATURE_WINS : HUNTERS_WIN);
       overlayTitle.setAttribute('aria-label', creatureWon ? 'The Creature wins' : 'The Hunters win');
@@ -549,21 +573,34 @@ export function createResult() {
         ['GUESTS CAUGHT', String(stats.caught)], ['REVIVED', String(stats.revived)],
         ['BATTERIES FOUND', String(stats.batteries)], ['LIGHT ON IT', `${stats.lit.toFixed(1)} s`],
       ]);
-      // Each Hunter's time with the beam on, by the mask they wore.
-      const flashlightLabel = document.createElement('dt');
-      flashlightLabel.textContent = 'FLASHLIGHT';
-      gazetteFlashlight.replaceChildren(flashlightLabel, ...(Object.entries(stats.flashlight) as [HunterId, number][]).map(([id, seconds]) => {
-        const worn = snapshot.hunters.find((hunter) => hunter.id === id);
+      // Who everyone was: each Hunter's time with the beam on, then the Creature.
+      const label = (text: string): void => {
+        const term = document.createElement('dt');
+        term.textContent = text;
+        gazetteGuests.append(term);
+      };
+      const guest = ({ mask, colour, name }: { mask: MaskId; colour: ColourId; name: string }, seconds?: number): void => {
         const entry = document.createElement('dd');
-        if (worn) {
-          entry.append(maskImage(worn.mask, worn.colour, 'gazette-icon'));
-          entry.setAttribute('aria-label', `${maskName(worn.mask)} ${Math.round(seconds)} seconds`);
-        } else {
-          entry.append(`${id} `);
-        }
-        entry.append(`${Math.round(seconds)} s`);
-        return entry;
-      }));
+        dress(entry, colour);
+        const icon = maskImage(mask, colour, 'gazette-icon');
+        icon.alt = maskName(mask);
+        const text = document.createElement('span');
+        text.className = 'gazette-guest';
+        const written = document.createElement('span');
+        written.className = 'gazette-name';
+        text.append(written);
+        if (seconds !== undefined) text.append(`${Math.round(seconds)} s`);
+        entry.append(icon, text);
+        gazetteGuests.append(entry);
+        fitText(written, name, 16, GAZETTE_NAME_WIDTH);
+      };
+      gazetteGuests.replaceChildren();
+      label('FLASHLIGHT');
+      for (const hunter of snapshot.hunters) guest(hunter, stats.flashlight[hunter.id]);
+      if (stats.culprit) {
+        label('THE CREATURE');
+        guest(stats.culprit);
+      }
 
       // Everything is drawn: play the overlay's entrance (style.css), once.
       if (overlay.hidden) return;
