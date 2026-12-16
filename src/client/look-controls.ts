@@ -153,8 +153,7 @@ add('Night grade', 'post.ts', 'GRADE', GRADE, {
 
 add('Characters', 'scene.ts', 'CHARACTERS', CHARACTERS, {
   SELF_COLOR: 'color', TEAMMATE_COLOR: 'color', DOWN_COLOR: 'color',
-  WALK_RATE_SPEED: [5, 150, 0.5], FLOAT_RATE_MOVING: [0, 5, 0.05], FLOAT_RATE_SPRINT: [0, 5, 0.05],
-  FLOAT_RATE_EASE: [0.01, 2, 0.01], CREATURE_TURN_SPEED: [0.5, 30, 0.1], CREATURE_LEAN: [0, 0.8, 0.01], CREATURE_SPRINT_LEAN: [0, 0.8, 0.01],
+  WALK_RATE_SPEED: [5, 150, 0.5], MOTION_BLEND_SECONDS: [0.01, 1, 0.01], CREATURE_TURN_SPEED: [0.5, 30, 0.1],
   HUNTER_SHADOW_RADIUS: [0, 40, 0.5], CREATURE_SHADOW_RADIUS: [0, 60, 0.5],
   CREATURE_FADE_IN_SECONDS: [0, 1, 0.01], CREATURE_FADE_OUT_SECONDS: [0, 2, 0.01],
 });
@@ -168,8 +167,6 @@ add('Characters', 'vfx.ts', 'SHADING', SHADING, {
 
 add('Catch cutscene', 'scene.ts', 'CATCH', CATCH, {
   ZOOM: [0.1, 1, 0.01], ZOOM_IN_SECONDS: [0, 1.5, 0.01], ZOOM_OUT_SECONDS: [0, 1.5, 0.01],
-  LUNGE_FROM: unit, LUNGE_TO: unit, RELEASE_FROM: unit, GRAB_DISTANCE: [10, 40, 0.5], STRUGGLE: [0, 4, 0.05],
-  FALL_SECONDS: [0, 1.5, 0.01],
 });
 
 add('Exorcism cutscene', 'exorcism.ts', 'EXORCISM', EXORCISM, {

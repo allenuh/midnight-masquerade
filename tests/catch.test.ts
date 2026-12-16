@@ -23,6 +23,18 @@ function catchGame(): Game {
   return game;
 }
 
+test('a zero-linger catch reveals the Host only for the paired sequence', () => {
+  const game = catchGame();
+  game.tuning = { ...game.tuning, visibilityLingerSeconds: 0 };
+  step(game, 1);
+  assert.equal(game.creatureState.revealTicks, 0);
+  for (let tick = 0; tick < cutsceneTicks; tick++) {
+    assert.ok(hunterView(game, 1).creature);
+    stepGame(game);
+  }
+  assert.equal('creature' in hunterView(game, 1), false);
+});
+
 test('a tag starts the catch cutscene: every player is told, the Creature is revealed, and the two face each other', () => {
   assert.ok(cutsceneTicks > 0, 'the shipped tuning plays a cutscene');
   const game = catchGame();
