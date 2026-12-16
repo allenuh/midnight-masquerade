@@ -455,3 +455,61 @@ test('role snapshots cannot mutate or alias authoritative player positions', () 
   assert.notEqual(hunterView(game, 1).hunters[0].position, hunterView(game).hunters[0].position,
     'two Hunters do not share a mutable teammate position object');
 });
+
+test('the mouse moves and turns a player exactly as the keys do, at the same speed whichever way and however far', () => {
+  const far = 400;
+  // The middle of the arena's widest open floor: along a wall the two would rightly slide differently.
+  const start = groundPosition(160, 160);
+  const cases: [Partial<Keys>, number, number][] = [
+    [{ right: true }, 1, 0], [{ left: true }, -1, 0], [{ up: true }, 0, -1], [{ down: true }, 0, 1],
+    [{ up: true, right: true }, 1, -1], [{ down: true, left: true }, -1, 1],
+  ];
+  for (const role of ['hunter', 'creature'] as const) {
+    for (const light of [false, true]) {
+      for (const [keys, x, z] of cases) {
+        const walk = (held: object) => {
+          const game = role === 'hunter' ? stageGame(start, groundPosition(660, 300)) : stageGame(groundPosition(660, 300), start);
+          game.hunters[0].facing = 0.4;
+          const path = [];
+          for (let tick = 0; tick < 12; tick++) {
+            assert.equal(setInput(game, playerOf(game, role), { ...input(game, { light }), ...held }), true);
+            stepGame(game);
+            path.push({ ...positionOf(game, role), facing: role === 'hunter' ? game.hunters[0].facing : game.creature!.facing });
+          }
+          return path;
+        };
+        const byKeys = walk(keys);
+        const byMouse = walk({ target: { x: start.x + x * far, z: start.z + z * far } });
+        byKeys.forEach((at, tick) => {
+          for (const value of ['x', 'z', 'facing'] as const) closeTo(byMouse[tick][value], at[value], 1e-6);
+        });
+      }
+    }
+  }
+});
+
+test('a player led by the mouse walks to the cursor at any angle and stays there; held keys come first; a bad target is refused', () => {
+  const game = runningGame();
+  const start = { ...game.creature!.position };
+  const target = { x: start.x + 37, z: start.z - 21 };
+  const lead = (extra: object = {}) => setInput(game, creatureId(game), { ...input(game), target, ...extra });
+  assert.equal(lead(), true);
+  stepGame(game);
+  closeTo(distance3D(start, game.creature!.position), GAMEPLAY.speed.creature / GAMEPLAY.tickRate, 1e-6);
+  closeTo(game.creature!.facing, Math.atan2(-21, 37), 1e-6);
+  const settle = () => { for (let tick = 0; tick < 60; tick++) { lead(); stepGame(game); } };
+  settle();
+  const there = { position: { ...game.creature!.position }, facing: game.creature!.facing };
+  assert.ok(Math.hypot(there.position.x - target.x, there.position.z - target.z) <= 4, 'it stops under the cursor');
+  settle();
+  assert.deepEqual({ position: game.creature!.position, facing: game.creature!.facing }, there, 'and neither jitters nor spins');
+
+  target.x += 100;
+  lead({ left: true });
+  stepGame(game);
+  assert.ok(game.creature!.position.x < there.position.x, 'a held key wins');
+
+  for (const bad of [null, 5, [1, 2], {}, { x: 1 }, { x: 1, z: '2' }, { x: NaN, z: 0 }, { x: 1e300, z: 0 }, { x: 1, z: 2, y: 3 }]) {
+    assert.equal(setInput(game, creatureId(game), { ...input(game), target: bad }), false, JSON.stringify(bad));
+  }
+});

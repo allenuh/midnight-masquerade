@@ -16,9 +16,12 @@ export type RoundState = 'lobby' | 'reveal' | 'running' | 'ended';
 export type RoundResult = 'caught' | 'defeated' | 'expired';
 // Authoritative world-space sphere center. Y is height, not a screen coordinate.
 export type Position = { x: number; y: number; z: number };
-// Held keys only. `light` is the Space / left mouse button held flag: the flashlight for the
-// Hunter, the sprint for the Creature.
-export type InputState = { up: boolean; down: boolean; left: boolean; right: boolean; light: boolean };
+// What is held only. `light` is the Space / right mouse button held flag: the flashlight for the
+// Hunter, the sprint for the Creature. `target` is there while the left mouse button is held: the point
+// on the ground under the cursor, to walk toward. The server takes only a direction from it, and a held
+// movement key comes first.
+export type GroundPoint = { x: number; z: number };
+export type InputState = { up: boolean; down: boolean; left: boolean; right: boolean; light: boolean; target?: GroundPoint };
 
 // `mask` and `colour` on create and join are the ones this device wore last (kept in localStorage): the
 // guest gets each if nobody else has it, else their seat's own (src/shared/masks.ts, colours.ts). `name`

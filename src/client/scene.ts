@@ -45,7 +45,7 @@ import type { Tuning } from '../shared/tuning.js';
 import { GAMEPLAY } from '../shared/gameplay-config.js';
 import { lightOccluders, type World } from '../shared/map/world.js';
 import type { MaskId } from '../shared/masks.js';
-import type { HunterId, Position, ServerMessage } from '../shared/protocol.js';
+import type { GroundPoint, HunterId, Position, ServerMessage } from '../shared/protocol.js';
 import { wallDistance } from '../shared/raycast.js';
 import { cameraFor } from './camera-config.js';
 import { COLOURS } from './colours.js';
@@ -372,6 +372,9 @@ export function createScene(
   // the two cutscenes move it, along its own view, from and back to this place.
   camera.lookAt(CAMERA.target.x, CAMERA.target.y, CAMERA.target.z);
   const cameraHome = camera.position.clone();
+  // The same view, never moved by a cutscene: what the mouse points through.
+  camera.updateMatrixWorld();
+  const pointer = camera.clone();
   const cameraAim = new Vector3(CAMERA.target.x, CAMERA.target.y, CAMERA.target.z);
 
   // Bloom, the night grade and a Hunter's fear effects (post.ts) between the rendered scene and
@@ -1185,6 +1188,13 @@ export function createScene(
   }
 
   return {
+    // Where on the ground a point of the picture is (each axis -1 to 1, y up), at the height of the players'
+    // middles, so a player walks until its body is under the cursor.
+    groundAt(x: number, y: number): GroundPoint {
+      const way = new Vector3(x, y, 0.5).unproject(pointer).sub(pointer.position);
+      const along = (world.floorY + GAMEPLAY.playerRadius - pointer.position.y) / way.y;
+      return { x: pointer.position.x + way.x * along, z: pointer.position.z + way.z * along };
+    },
     render, resize, dispose, previewSparkle, previewExorcism, renderer, aspect: CAMERA.aspect,
     // The colour beyond the map in the last frame, for the letterbox round the canvas.
     get backdrop() {

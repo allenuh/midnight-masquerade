@@ -8,7 +8,7 @@ import { guestName } from '../shared/names.js';
 import { DEFAULT_TUNING, defaultTuning, type Tuning } from '../shared/tuning.js';
 import { constrainToWalls, distance3D, sphereInCone, spheresTouchDuringStep } from './spatial.js';
 import type {
-  CreatureSnapshot, HunterId, HunterSnapshot, HunterView, InputState, Position, ProximityState, RoundResult, RoundState,
+  CreatureSnapshot, GroundPoint, HunterId, HunterSnapshot, HunterView, InputState, Position, ProximityState, RoundResult, RoundState,
   RoundSummary,
 } from '../shared/protocol.js';
 
@@ -293,10 +293,17 @@ export function expireInput(game: Game, player: PlayerId): void {
   if (hunter) hunter.input = emptyInput();
 }
 
+// Bounded far beyond any map, so that no arithmetic on it can overflow.
+function isGroundPoint(raw: unknown): raw is GroundPoint {
+  if (typeof raw !== 'object' || raw === null) return false;
+  const { x, z } = raw as Record<string, unknown>;
+  return Object.keys(raw).length === 2 && [x, z].every((value) => typeof value === 'number' && Math.abs(value) <= 1e6);
+}
+
 export function setInput(game: Game, player: PlayerId, raw: unknown): boolean {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return false;
   const message = raw as Record<string, unknown>;
-  const allowedKeys = ['type', 'roundId', 'up', 'down', 'left', 'right', 'light'];
+  const allowedKeys = ['type', 'roundId', 'up', 'down', 'left', 'right', 'light', ...('target' in message ? ['target'] : [])];
   if (
     Object.keys(message).length !== allowedKeys.length ||
     Object.keys(message).some((key) => !allowedKeys.includes(key)) ||
@@ -304,7 +311,8 @@ export function setInput(game: Game, player: PlayerId, raw: unknown): boolean {
     game.roundState !== 'running' ||
     typeof message.up !== 'boolean' || typeof message.down !== 'boolean' ||
     typeof message.left !== 'boolean' || typeof message.right !== 'boolean' ||
-    typeof message.light !== 'boolean'
+    typeof message.light !== 'boolean' ||
+    ('target' in message && !isGroundPoint(message.target))
   ) return false;
 
   // A message only replaces held keys. It never advances time or trusts a position.
@@ -315,6 +323,7 @@ export function setInput(game: Game, player: PlayerId, raw: unknown): boolean {
   const input: InputState = {
     up: message.up, down: message.down, left: message.left, right: message.right, light: message.light,
   };
+  if (isGroundPoint(message.target)) input.target = { x: message.target.x, z: message.target.z };
   if (game.creature?.player === player) {
     game.creature.input = input;
     return true;
@@ -326,12 +335,26 @@ export function setInput(game: Game, player: PlayerId, raw: unknown): boolean {
 }
 
 function move(world: World, position: Position, input: InputState, speed: number): Position {
+  const way = heldWay(input, position);
+  if (!way) return constrainToWalls(world, position);
+  const step = Math.min(speed * STEP_SECONDS, way.reach);
+  return constrainToWalls(world, { x: position.x + way.x * step, y: position.y, z: position.z + way.z * step });
+}
+
+// Which way the held input points, the same for both ways of steering: a direction one unit long, so
+// neither a diagonal nor a far-off cursor is faster, and how far there is to go that way. Keys come first
+// and have no end; the mouse leads to its target. Null with nothing held, or standing at the target: within
+// TARGET_REACH of it nobody turns or moves, so a cursor resting on a player does not spin it about.
+const TARGET_REACH = 4;
+function heldWay(input: InputState, position: GroundPoint): { x: number; z: number; reach: number } | null {
   const dx = Number(input.right) - Number(input.left);
   const dz = Number(input.down) - Number(input.up);
   const length = Math.hypot(dx, dz);
-  if (length === 0) return constrainToWalls(world, position);
-  const step = speed * STEP_SECONDS;
-  return constrainToWalls(world, { x: position.x + dx / length * step, y: position.y, z: position.z + dz / length * step });
+  if (length > 0) return { x: dx / length, z: dz / length, reach: Infinity };
+  if (!input.target) return null;
+  const [toX, toZ] = [input.target.x - position.x, input.target.z - position.z];
+  const reach = Math.hypot(toX, toZ);
+  return reach <= TARGET_REACH ? null : { x: toX / reach, z: toZ / reach, reach };
 }
 
 // Wrap to [-PI, PI).
@@ -340,16 +363,18 @@ function wrapAngle(angle: number): number {
 }
 
 // The held movement direction as a facing angle, or null with no direction held.
-function heldDirection(input: InputState): number | null {
-  const dx = Number(input.right) - Number(input.left);
-  const dz = Number(input.down) - Number(input.up);
-  return dx === 0 && dz === 0 ? null : Math.atan2(dz, dx);
+function heldDirection(input: InputState, position: GroundPoint): number | null {
+  const way = heldWay(input, position);
+  return way && Math.atan2(way.z, way.x);
 }
 
 // The facing chases the held movement direction at a fixed angular speed. It
-// turns even when a wall stops the body, and keeps its value with no input.
-export function turnToward(facing: number, input: InputState, turnSpeed: number = DEFAULT_TUNING.hunterTurnSpeed): number {
-  const desired = heldDirection(input);
+// turns even when a wall stops the body, and keeps its value with no input. `position` is where the
+// player stands, which the way to a mouse target depends on.
+export function turnToward(
+  facing: number, input: InputState, turnSpeed: number = DEFAULT_TUNING.hunterTurnSpeed, position: GroundPoint = { x: 0, z: 0 },
+): number {
+  const desired = heldDirection(input, position);
   if (desired === null) return facing;
   const maxStep = turnSpeed * (Math.PI / 180) * STEP_SECONDS;
   let difference = wrapAngle(desired - facing);
@@ -471,7 +496,7 @@ export function stepGame(game: Game): void {
   const huntersBefore = game.hunters.map((hunter) => hunter.position);
   for (const hunter of game.hunters) {
     if (hunter.down) continue;
-    hunter.facing = turnToward(hunter.facing, hunter.input, tuning.hunterTurnSpeed);
+    hunter.facing = turnToward(hunter.facing, hunter.input, tuning.hunterTurnSpeed, hunter.position);
     hunter.position = move(game.world, hunter.position, hunter.input, tuning.hunterSpeed);
   }
 
@@ -485,7 +510,7 @@ export function stepGame(game: Game): void {
   // The Creature faces the held direction at once (the clients ease the model round), even
   // into a wall that stops it. A staggered Creature is frozen: it neither turns nor moves. A
   // burning one moves at sprint speed without sprinting (no ring, no cooldown, button or not).
-  if (!isStaggered(state)) creature.facing = heldDirection(creature.input) ?? creature.facing;
+  if (!isStaggered(state)) creature.facing = heldDirection(creature.input, creature.position) ?? creature.facing;
   creature.position = isStaggered(state)
     ? constrainToWalls(game.world, creature.position)
     : move(game.world, creature.position, creature.input,
