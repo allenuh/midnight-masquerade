@@ -21,7 +21,7 @@ export default defineConfig({
     // A long match: these scripted rounds take minutes of driving, and the real 180 s
     // clock would expire mid-test. Timer expiry itself is covered in tests/resource.test.ts.
     // Its own port, so a game or any other Vite server left running on 5173 never blocks
-    // the suite; the room default is the test arena, so no MAP override is needed.
-    env: { HOST: '127.0.0.1', PORT: '5180', MATCH_SECONDS: '900' },
+    // the suite. Rooms open on the tests' own plain arena, which the game does not have.
+    env: { HOST: '127.0.0.1', PORT: '5180', MATCH_SECONDS: '900', EXTRA_MAPS: 'tests/fixtures', MAP: 'test-arena' },
   },
 });

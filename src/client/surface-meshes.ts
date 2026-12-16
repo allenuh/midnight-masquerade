@@ -1,6 +1,6 @@
 // Floor and wall finishes as three.js meshes: the textures in assets/textures/ (painted by
 // art/textures/paint_textures.py) on the quads mapSurfaces() lays out. Plain finishes keep
-// the blockout colours, so an untextured map such as the test arena looks exactly as before.
+// the blockout colours, so an untextured map such as the tests' arena looks exactly as before.
 import {
   BufferAttribute, BufferGeometry, Color, DataTexture, Group, LinearFilter, LinearMipmapLinearFilter, Mesh,
   MeshLambertMaterial, NearestFilter, NearestMipmapNearestFilter, RedFormat, RepeatWrapping, SRGBColorSpace,

@@ -204,12 +204,16 @@ test('loading a map spawns no battery: the server still owns the delay and the c
 });
 
 test('the map catalogue loads every playable file, names a default, and skips broken ones with a warning', () => {
-  // The real maps/ directory: the test arena must be there and be the default.
-  const real = loadMapCatalog();
+  // The real maps/ directory: the default must be there. Every map is furnished, its name starts with the
+  // same number as its file, and the numbers run 1, 2, 3...
+  const real = loadMapCatalog(undefined, DEFAULT_MAP_ID);
   assert.equal(real.default.id, DEFAULT_MAP_ID);
-  assert.deepEqual(real.default.map, TEST_MAP);
-  assert.equal(real.default.world.width, TEST_MAP.width * TILE_SIZE);
-  assert.ok(real.entries.every((entry) => validateMap(entry.map).ok), 'only valid maps are catalogued');
+  assert.equal(real.default.world.width, real.default.map.width * TILE_SIZE);
+  for (const [index, { id, name, map }] of real.entries.entries()) {
+    assert.ok(validateMap(map).ok, 'only valid maps are catalogued');
+    assert.ok(id.startsWith(`${index + 1}-`) && name.startsWith(`${index + 1}. `), `${id} (${name}) is map ${index + 1}`);
+    assert.ok(map.props.length > 0, `${id} is furnished`);
+  }
   assert.deepEqual(real.summaries, real.entries.map(({ id, name }) => ({ id, name })));
 
   // A scratch directory: one good map, one invalid, one not even JSON.

@@ -34,7 +34,7 @@ const damagePerTick = GAMEPLAY.flashlight.damagePerSecond / GAMEPLAY.tickRate;
 const fullRange = GAMEPLAY.flashlight.range;
 const EAST = 0;
 
-// The north corridor lane (see maps/test-arena.json): open for the whole arena width.
+// The north corridor lane (see tests/fixtures/test-arena.json): open for the whole arena width.
 const LANE_HUNTER = groundPosition(100, 60);
 // 90 units ahead: inside the FULL cone (90 - radius <= 90) but outside the HALF one
 // (90 - radius > 63), so the same geometry reads differently per battery stage.

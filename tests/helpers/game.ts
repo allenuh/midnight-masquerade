@@ -3,6 +3,7 @@
 // Nothing here is used by the game itself.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GAMEPLAY } from '../../src/shared/gameplay-config.js';
 import { parseMap } from '../../src/shared/map/validate.js';
@@ -12,12 +13,14 @@ import { defaultTuning, type Tuning } from '../../src/shared/tuning.js';
 import {
   createGame, setInput, snapshotFor, startRound, stepGame, type Game, type PlayerId,
 } from '../../src/server/game.js';
+import { loadMapCatalog } from '../../src/server/maps.js';
 
-// Every rule test runs on the pinwheel test arena, whatever map the developer happens to
-// be playing: the staged coordinates below and in the test files assume its layout.
-export const TEST_MAP_PATH = fileURLToPath(new URL('../../maps/test-arena.json', import.meta.url));
+// Every rule test runs on the pinwheel test arena, which is no longer one of the game's maps: the staged coordinates below and in the test files assume its layout.
+export const TEST_MAP_PATH = fileURLToPath(new URL('../fixtures/test-arena.json', import.meta.url));
 export const TEST_MAP = parseMap(readFileSync(TEST_MAP_PATH, 'utf8'), TEST_MAP_PATH);
 export const TEST_WORLD = buildWorld(TEST_MAP);
+// A server's catalogue holding only that arena.
+export const testCatalog = () => loadMapCatalog(dirname(TEST_MAP_PATH), 'test-arena');
 
 export type Keys = { up: boolean; down: boolean; left: boolean; right: boolean; light: boolean };
 

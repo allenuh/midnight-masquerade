@@ -14,7 +14,7 @@ import { GAMEPLAY } from '../src/shared/gameplay-config.js';
 import { defaultTuning, type Tuning } from '../src/shared/tuning.js';
 import type { HunterView, Position } from '../src/shared/protocol.js';
 import { wallDistance } from '../src/shared/raycast.js';
-import { HUNTER_PAYLOAD_KEYS, HUNTER_VIEW_KEYS, TEST_MAP, TEST_MAP_PATH, TEST_WORLD } from './helpers/game.js';
+import { HUNTER_PAYLOAD_KEYS, HUNTER_VIEW_KEYS, TEST_MAP, TEST_MAP_PATH, TEST_WORLD, testCatalog } from './helpers/game.js';
 import { keysToward } from './helpers/navigate.js';
 
 type Message = {
@@ -134,7 +134,7 @@ function assertHunterMessage(message: Message, catchReveal = false) {
 
 const own = (message: Message): HunterView => message.hunters!.find((hunter) => hunter.id === message.self)!;
 
-async function startServer(t: test.TestContext, catalog?: MapCatalog, log = false) {
+async function startServer(t: test.TestContext, catalog: MapCatalog = testCatalog(), log = false) {
   const { server, close } = createGameServer(catalog, { log });
   const peers: Peer[] = [];
   t.after(async () => {
@@ -176,8 +176,8 @@ test('real sockets run the room flow: codes, joins, private roles, hidden payloa
   host.send({ type: 'create' });
   const created = await host.waitFor((message) => message.type === 'room');
   assert.match(created.code!, ROOM_CODE_PATTERN);
-  // The room message also carries the map catalogue and the room's choice. The catalogue
-  // lists whatever the developer has in maps/, so only the test arena's presence is fixed.
+  // The room message also carries the map catalogue and the room's choice. The test
+  // catalogue holds only the test arena.
   const roomOf = (message: Message) => {
     assert.ok(Array.isArray(message.maps) && message.maps.some((map) => map.id === 'test-arena' && map.name === 'Test Arena'));
     // A fresh room plays on the defaults; the tuning flow has its own test below.

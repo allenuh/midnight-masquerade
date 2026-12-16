@@ -104,7 +104,7 @@ test('the static server hands out the built client and nothing beside it', { tim
   // however the path is spelled.
   for (const path of [
     '/../server/index.js', '/..%2Fserver/index.js', '/%2e%2e/server/index.js', '/assets/../../server/index.js',
-    '/../map-editor/index.html', '/../map-editor/', '/../../maps/test-arena.json', '/server/index.js', '/map-editor/index.html',
+    '/../map-editor/index.html', '/../map-editor/', '/../../maps/1-main-floor-1.json', '/server/index.js', '/map-editor/index.html',
   ]) {
     assert.equal((await fetchRaw(port, path)).status, 404, path);
   }

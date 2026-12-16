@@ -459,7 +459,7 @@ test('five players fill a room, receive private roles, move, see only permitted 
     await expect(host.page.locator('#start')).toBeEnabled();
 
     // Map choice: the host has a picker listing the server's catalogue with the test arena
-    // selected; guests see the name. Switching (when another map exists) updates every
+    // (added and made the default in playwright.config.ts) selected; guests see the name. Switching (when another map exists) updates every
     // page's label and rebuilds the scene, and the arena is what the tests then play on.
     await expect(host.page.locator('#map')).toBeVisible();
     await expect(host.page.locator('#map')).toHaveValue('test-arena');
@@ -591,7 +591,7 @@ test('five players fill a room, receive private roles, move, see only permitted 
         await expect.poll(() => (hunters[0].network.teammate(moverId).position[axis] - before) * sign).toBeGreaterThan(12);
       }
     }
-    expect(creature.network.teammate(moverId).facing).toBeCloseTo(mover.network.own().facing, 5);
+    await expect.poll(() => Math.abs(creature.network.teammate(moverId).facing - mover.network.own().facing)).toBeLessThan(1e-5);
     const creatureStart = { ...creature.network.creature().creature };
     const creatureSign = wallDistance(creatureStart, { x: 1, y: 0, z: 0 }, Infinity, TEST_WORLD.wallBoxes) >= wallDistance(creatureStart, { x: -1, y: 0, z: 0 }, Infinity, TEST_WORLD.wallBoxes) ? 1 : -1;
     await creature.page.keyboard.down(creatureSign === 1 ? 'KeyD' : 'KeyA');
@@ -1096,7 +1096,7 @@ test('everything a furnished map draws was compiled under the opening cover', as
   // Both furnished maps, in a round on the second: a battery from the first step and a short exorcism.
   await send({ type: 'selectMap', id: '1-main-floor-1' });
   await page.waitForTimeout(800);
-  await send({ type: 'selectMap', id: '1-main-floor-2' });
+  await send({ type: 'selectMap', id: '2-main-floor-2' });
   await page.waitForTimeout(800);
   const tuning = await page.evaluate(() => (window as unknown as { room: RoomMessage }).room.tuning);
   await send({ type: 'tune', tuning: { ...tuning, firstBatterySeconds: 0, exorcismSeconds: 1 } });

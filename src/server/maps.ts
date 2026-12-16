@@ -14,16 +14,21 @@ export type MapCatalog = { default: MapEntry; entries: readonly MapEntry[]; summ
 
 export const MAPS_DIR = fileURLToPath(new URL('../../maps/', import.meta.url));
 // The map a room starts on. MAP=<id> (the filename without .json) overrides it for a
-// playtest without editing anything; tests rely on the plain default.
-export const DEFAULT_MAP_ID = 'test-arena';
+// playtest without editing anything.
+export const DEFAULT_MAP_ID = '1-main-floor-1';
 
-export function loadMapCatalog(directory: string = MAPS_DIR, defaultId: string = process.env.MAP || DEFAULT_MAP_ID): MapCatalog {
+// EXTRA_MAPS=<folder> adds another folder's maps after these. The browser tests use it to play on
+// their own plain arena, which is not part of the game.
+export function loadMapCatalog(directory?: string, defaultId: string = process.env.MAP || DEFAULT_MAP_ID): MapCatalog {
+  const directories = directory ? [directory] : [MAPS_DIR, ...(process.env.EXTRA_MAPS ? [process.env.EXTRA_MAPS] : [])];
   const entries: MapEntry[] = [];
-  for (const file of readdirSync(directory).filter((name) => name.endsWith('.json')).sort()) {
+  const files = directories.flatMap((folder) =>
+    readdirSync(folder).filter((name) => name.endsWith('.json')).sort().map((file) => ({ folder, file })));
+  for (const { folder, file } of files) {
     const id = basename(file, '.json');
     let parsed: unknown;
     try {
-      parsed = JSON.parse(readFileSync(join(directory, file), 'utf8'));
+      parsed = JSON.parse(readFileSync(join(folder, file), 'utf8'));
     } catch (error) {
       console.warn(`[maps] skipping ${file}: not valid JSON (${(error as Error).message})`);
       continue;
@@ -39,7 +44,7 @@ export function loadMapCatalog(directory: string = MAPS_DIR, defaultId: string =
   const fallback = entries.find((entry) => entry.id === defaultId);
   if (!fallback) {
     throw new Error(
-      `Default map "${defaultId}" is missing from ${directory} or failed validation; ` +
+      `Default map "${defaultId}" is missing from ${directories.join(', ')} or failed validation; ` +
       `playable maps: ${entries.map((entry) => entry.id).join(', ') || 'none'}`,
     );
   }
