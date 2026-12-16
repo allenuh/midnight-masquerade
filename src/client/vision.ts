@@ -6,6 +6,7 @@ import {
   Color, HalfFloatType, LinearMipmapNearestFilter, Matrix4, NoBlending, type PerspectiveCamera, RedFormat, ShaderMaterial, type Texture, Vector2, Vector3,
   type WebGLRenderer, WebGLRenderTarget,
 } from 'three';
+import { FEAR_TIMING } from './fear.js';
 import { FullScreenQuad, Pass } from 'three/examples/jsm/postprocessing/Pass.js';
 
 // Read every frame, so the debug menu can edit them live; the uniforms carry the same names.
@@ -59,6 +60,36 @@ export const VISION_COLORS = {
   LINE_COLOR: '#ff4a4a',
   GLOW_COLOR: '#e0122c',
 };
+
+// The fear ring: how far the Creature's dread reaches, from the room's own IMMEDIATE range (its inner edge)
+// to its UNEASY range (its outer edge), as the server measures them: between centres, through walls. A guest
+// between the two feels the Creature near, one inside the clear middle feels it upon them. DANGER has no edge
+// of its own here.
+// - It is brightest at its edges and clears toward its middle, like a fresnel: INNER_STRENGTH and
+//   OUTER_STRENGTH, thinner the higher INNER_CURVE and OUTER_CURVE, over an even FILL. The inner edge is sharp,
+//   with a thin hot line EDGE bright and EDGE_WIDTH world units wide. The outer one fades away over
+//   OUTER_FADE world units either side of the range itself.
+// - A heartbeat, BEATS_PER_MINUTE: each lub-dub brightens the ring by up to BEAT_SWELL and sends a wave
+//   WAVE_STRENGTH bright and WAVE_WIDTH of the ring wide from the inner edge to the outer.
+// - It comes and goes over FADE_SECONDS.
+export const FEAR_RING = {
+  INNER_STRENGTH: 0.55,
+  INNER_CURVE: 4.8,
+  OUTER_STRENGTH: 0.28,
+  OUTER_CURVE: 6,
+  OUTER_FADE: 8,
+  FILL: 0.035,
+  EDGE: 0.6,
+  EDGE_WIDTH: 1.6,
+  BEATS_PER_MINUTE: 48,
+  BEAT_SWELL: 0.35,
+  WAVE_STRENGTH: 0.12,
+  WAVE_WIDTH: 0.09,
+  FADE_SECONDS: 0.4,
+};
+// Where the ring is this frame: the Creature's place on the ground, the height distances are measured at, and
+// the two ranges. Null while no guest can feel it.
+export type FearRing = { x: number; y: number; z: number; inner: number; outer: number };
 
 const VERTEX = /* glsl */ `
 varying vec2 vUv;
@@ -147,6 +178,10 @@ uniform vec3 RAMP_HOT;
 uniform vec3 HAZE_COLOR;
 uniform vec3 LINE_COLOR;
 uniform vec3 GLOW_COLOR;
+uniform vec3 ringAt;
+uniform vec3 ringReach; // inner, outer, how far faded in
+uniform vec2 ringBeat; // how hard the heart thumps now, and how far through the beat it is
+${Object.keys(FEAR_RING).map((key) => `uniform float ${key};`).join('\n')}
 varying vec2 vUv;
 float visionHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float visionNoise(vec2 p) {
@@ -155,6 +190,30 @@ float visionNoise(vec2 p) {
   f = f * f * (3.0 - 2.0 * f);
   return mix(mix(visionHash(i), visionHash(i + vec2(1.0, 0.0)), f.x),
     mix(visionHash(i + vec2(0.0, 1.0)), visionHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+// The fear ring's light at this pixel: (the glow, the hot line on its inner edge).
+vec2 fearRing() {
+  if (ringReach.z <= 0.0) return vec2(0.0);
+  // Where this pixel's line of sight crosses the height distances are measured at. Walls do not bend the ring,
+  // as they do not stop the dread.
+  vec4 from = toWorld * vec4(2.0 * vUv - 1.0, -1.0, 1.0);
+  vec4 to = toWorld * vec4(2.0 * vUv - 1.0, 1.0, 1.0);
+  from /= from.w;
+  to /= to.w;
+  float reach = distance(mix(from.xz, to.xz, (ringAt.y - from.y) / (to.y - from.y)), ringAt.xz);
+  float inner = ringReach.x;
+  float outer = max(ringReach.y, inner + 1e-3);
+  float across = (reach - inner) / (outer - inner);
+  float soft = max(fwidth(reach), 1e-4);
+  float inside = smoothstep(-soft, soft, reach - inner)
+    * smoothstep(-max(OUTER_FADE, soft), max(OUTER_FADE, soft), outer - reach);
+  float near = pow(clamp(1.0 - across, 0.0, 1.0), INNER_CURVE);
+  float far = pow(clamp(across, 0.0, 1.0), OUTER_CURVE);
+  float wave = exp(-pow((across - ringBeat.y) / max(WAVE_WIDTH, 1e-3), 2.0)) * (1.0 - ringBeat.y);
+  float glow = inside * (FILL + (INNER_STRENGTH * near + OUTER_STRENGTH * far) * (1.0 + BEAT_SWELL * ringBeat.x)
+    + WAVE_STRENGTH * wave);
+  float hot = EDGE * exp(-pow((reach - inner) / EDGE_WIDTH, 2.0));
+  return vec2(glow, hot * (1.0 + BEAT_SWELL * ringBeat.x)) * ringReach.z;
 }
 void main() {
   vec4 texel = texture2D(tDiffuse, vUv);
@@ -169,6 +228,8 @@ void main() {
   float drift = time * SMOULDER_SPEED;
   float ember = 0.65 * visionNoise(patchAt + vec2(drift, -0.7 * drift)) + 0.35 * visionNoise(2.3 * patchAt - vec2(0.6 * drift, drift));
   color += GLOW_COLOR * texture2D(tGlow, vUv).r * GLOW_STRENGTH * (1.0 - SMOULDER * ember);
+  vec2 ring = fearRing();
+  color += GLOW_COLOR * ring.x * (1.0 - 0.5 * SMOULDER * ember) + LINE_COLOR * ring.y * 0.5;
   color = mix(color, max(color, LINE_COLOR), LINE_STRENGTH * texture2D(tLines, vUv).r);
   vec2 inset = min(vUv, 1.0 - vUv) * vec2(aspect, 1.0);
   color = mix(RAMP_VOID, color, smoothstep(0.0, max(FRAME, 1e-4), min(inset.x, inset.y)));
@@ -184,6 +245,8 @@ const step = (fragmentShader: string, uniforms: ShaderMaterial['uniforms']) => n
 // Goes straight after the RenderPass, whose target must have a depth texture.
 export class VisionPass extends Pass {
   time = 0;
+  ring: FearRing | null = null;
+  private lastTime = 0;
   private readonly lines = new WebGLRenderTarget(1, 1, {
     format: RedFormat, depthBuffer: false, generateMipmaps: true, minFilter: LinearMipmapNearestFilter,
   });
@@ -198,6 +261,8 @@ export class VisionPass extends Pass {
     tDiffuse: { value: null as Texture | null }, tLines: { value: this.lines.texture }, tGlow: { value: this.glow.texture },
     tDepth: { value: null as Texture | null }, toWorld: { value: new Matrix4() }, rise: { value: new Vector2(0, 1) },
     aspect: { value: 1 }, time: { value: 0 },
+    ringAt: { value: new Vector3() }, ringReach: { value: new Vector3() }, ringBeat: { value: new Vector2() },
+    ...Object.fromEntries(Object.entries(FEAR_RING).map(([key, value]) => [key, { value }])),
     ...numbers('EXPOSURE', 'RAMP_GAMMA', 'HAZE_STRENGTH', 'HAZE_CURVE', 'LINE_STRENGTH', 'GLOW_STRENGTH', 'SMOULDER', 'SMOULDER_SIZE', 'SMOULDER_SPEED', 'FRAME'),
     ...Object.fromEntries(Object.keys(VISION_COLORS).map((key) => [key, { value: new Color() }])),
   });
@@ -237,9 +302,28 @@ export class VisionPass extends Pass {
     picture.tDiffuse.value = readBuffer.texture;
     picture.tDepth.value = readBuffer.depthTexture;
     picture.toWorld.value.multiplyMatrices(this.camera.matrixWorld, this.camera.projectionMatrixInverse);
+    this.syncRing(picture);
     // Wrapped, so the noise's input stays small over a long evening.
     picture.time.value = this.time % 3600;
     draw(this.picture, this.renderToScreen ? null : writeBuffer);
+  }
+
+  // The ring keeps its last place while it fades out.
+  private syncRing(uniforms: ShaderMaterial['uniforms']): void {
+    for (const [key, value] of Object.entries(FEAR_RING)) uniforms[key].value = value;
+    const reach = uniforms.ringReach.value as Vector3;
+    const eased = Math.max(0, this.time - this.lastTime) / Math.max(FEAR_RING.FADE_SECONDS, 1e-3);
+    this.lastTime = this.time;
+    if (this.ring) {
+      const { x, y, z, inner, outer } = this.ring;
+      uniforms.ringAt.value.set(x, y, z);
+      reach.set(inner, outer, Math.min(1, reach.z + eased));
+    } else reach.z = Math.max(0, reach.z - eased);
+    // The same lub-dub the guests hear (fear.ts).
+    const { LUB, DUB, DUB_STRENGTH, BEAT_WIDTH } = FEAR_TIMING;
+    const beat = (this.time * FEAR_RING.BEATS_PER_MINUTE / 60) % 1;
+    const thump = (centre: number) => Math.exp(-(((beat - centre) / BEAT_WIDTH) ** 2));
+    uniforms.ringBeat.value.set(thump(LUB) + DUB_STRENGTH * thump(DUB), beat);
   }
 
   override dispose(): void {

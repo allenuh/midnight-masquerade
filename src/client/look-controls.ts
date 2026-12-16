@@ -11,7 +11,7 @@ import { BATTERY_LOOK, CATCH, CHARACTERS, NIGHT, VIEW } from './scene.js';
 import {
   BATTERY_LIGHT, BATTERY_LIGHT_REACH, BATTERY_SPAWN, CANDLE_LIGHT, CANDLE_LIGHT_REACH, FIRE_LIGHT, FIRE_LIGHT_REACH, FLASHLIGHT, SHADING,
 } from './vfx.js';
-import { VISION, VISION_COLORS } from './vision.js';
+import { FEAR_RING, VISION, VISION_COLORS } from './vision.js';
 
 type Values = Record<string | number, unknown>;
 export type LookControl = {
@@ -157,6 +157,13 @@ add('Creature vision', 'vision.ts', 'VISION', VISION, {
   CREASE_FROM: [0, 10, 0.1], CREASE_TO: [0, 10, 0.1], CREASE_STRENGTH: unit,
   GLOW_RADIUS: [0.001, 0.06, 0.001], GLOW_STRENGTH: intensity,
   SMOULDER: unit, SMOULDER_SIZE: [0.02, 1, 0.01], SMOULDER_SPEED: [0, 2, 0.01], FRAME: [0, 0.5, 0.01],
+});
+
+add('Creature fear ring', 'vision.ts', 'FEAR_RING', FEAR_RING, {
+  INNER_STRENGTH: intensity, INNER_CURVE: [0.5, 12, 0.1], OUTER_STRENGTH: intensity, OUTER_CURVE: [0.5, 20, 0.1], OUTER_FADE: [0, 80, 1], FILL: [0, 0.5, 0.005],
+  EDGE: [0, 2, 0.01], EDGE_WIDTH: [0.2, 10, 0.1],
+  BEATS_PER_MINUTE: [0, 180, 1], BEAT_SWELL: [0, 2, 0.01], WAVE_STRENGTH: [0, 1, 0.01], WAVE_WIDTH: [0.01, 0.5, 0.01],
+  FADE_SECONDS: [0, 2, 0.05],
 });
 
 add('Bloom', 'post.ts', 'BLOOM', BLOOM, { BLOOM_STRENGTH: [0, 3, 0.01], BLOOM_RADIUS: unit, BLOOM_THRESHOLD: [0, 2, 0.01] });

@@ -13,7 +13,7 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import type { FearFrame } from './fear.js';
 import { VFX } from './vfx.js';
-import { VisionPass } from './vision.js';
+import { type FearRing, VisionPass } from './vision.js';
 
 // The look values below are plain objects read every frame, so the debug menu can edit them live;
 // the shaders' uniforms carry the same names as the values.
@@ -293,7 +293,7 @@ export type FearFocus = { x: number; y: number; scale: number; lineX: number; li
 
 export type Post = {
   render: () => void; warmUp: () => void; setFear: (frame: FearFrame, focus: FearFocus, time: number) => void;
-  setVision: (on: boolean, time: number) => void;
+  setVision: (on: boolean, time: number, ring: FearRing | null) => void;
   setSize: (width: number, height: number) => void; dispose: () => void;
 };
 
@@ -362,9 +362,10 @@ export function createPost(renderer: WebGLRenderer, scene: Scene, camera: Perspe
         uniforms[key].value = frame[key];
       }
     },
-    setVision(on, time) {
+    setVision(on, time, ring) {
       vision.enabled = on;
       vision.time = time;
+      vision.ring = ring;
     },
     setSize(width, height) {
       composer.setPixelRatio(renderer.getPixelRatio());

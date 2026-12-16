@@ -946,7 +946,10 @@ export function createScene(
     const fearFrame = fear.update(feeling ?? { stage: 0, t: 0 }, deltaSeconds);
     if (selfView) post.setFear(fearFrame, fearFocus(selfView.position, selfView.down), (now - startTime) / 1000);
     else post.setFear({ ...fearFrame, active: false }, { x: 0.5, y: 0.5, scale: 1, lineX: 0.5, lineY: 0.5 }, 0);
-    post.setVision(vision, (now - startTime) / 1000);
+    // Its fear ring shows only while the guests can feel it (hunterFear).
+    const feared = snapshot?.role === 'creature' && snapshot.roundState === 'running' && !snapshot.burning && !caught && !exorcism;
+    post.setVision(vision, (now - startTime) / 1000, feared
+      ? { ...snapshot.creature, inner: tuning.proximityImmediate, outer: tuning.proximityUneasy } : null);
     for (const view of snapshot?.hunters ?? []) {
       const mesh = ensureHunter(view.id);
       mesh.group.visible = true;
