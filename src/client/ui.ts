@@ -301,7 +301,6 @@ export function createHud() {
   const hpFill = element('#hp-fill');
   const hpBar = element('#hp-bar');
   const hpNumber = element('#hp-number');
-  const creatureTag = element('#creature-tag');
   const creatureNote = element('#creature-note');
   const batterySection = element('#hud-battery');
   const batteryFill = element('#battery-fill');
@@ -389,34 +388,17 @@ export function createHud() {
         clockWarning.hidden = !final;
       }
 
-      // The Creature's health and condition: what the Hunters see of it, or its own.
+      // The Creature's health. Its condition is never written out: the picture shows it.
       const hp = snapshot.role === 'hunter' ? snapshot.creatureHp : snapshot.hp;
       const hpPercent = Math.max(0, Math.min(100, (hp / tuning.creatureMaxHp) * 100));
       hpFill.style.width = `${hpPercent}%`;
       hpNumber.textContent = String(Math.ceil(hp));
       hpBar.setAttribute('aria-label', `Creature health ${Math.ceil(hp)} of ${tuning.creatureMaxHp}`);
-      let tag: string;
-      let tone: string;
-      let note = '';
-      if (snapshot.role === 'hunter') {
-        const seen = snapshot.creature;
-        [tag, tone] = !seen ? ['UNSEEN', 'quiet']
-          : seen.staggered ? ['STAGGERED', 'gold']
-            : seen.burning ? ['BURNING · CAN\'T CATCH YOU', 'orange']
-              : seen.sprinting ? ['SPRINTING · SEEN', 'pink'] : ['REVEALED', 'powder'];
-      } else {
-        [tag, tone] = snapshot.staggered ? ['STAGGERED', 'gold']
-          : snapshot.lit ? ['IN THE LIGHT', 'gold']
-            : snapshot.burning ? ['BURNING · CAN\'T CATCH', 'orange']
-              : snapshot.sprinting ? ['SPRINTING · SEEN', 'pink']
-                : snapshot.revealed ? ['SEEN', 'powder'] : ['HIDDEN', 'quiet'];
-        note = [
-          snapshot.attackCooldown > 0 ? `CATCH IN ${snapshot.attackCooldown.toFixed(1)} S` : '',
-          snapshot.sprintCooldown > 0 ? `SPRINT IN ${snapshot.sprintCooldown.toFixed(1)} S` : '',
-        ].filter(Boolean).join(' · ');
-      }
-      creatureTag.textContent = tag;
-      creatureTag.dataset.tone = tone;
+      // The Creature's own cooldowns.
+      const note = snapshot.role === 'hunter' ? '' : [
+        snapshot.attackCooldown > 0 ? `CATCH IN ${snapshot.attackCooldown.toFixed(1)} S` : '',
+        snapshot.sprintCooldown > 0 ? `SPRINT IN ${snapshot.sprintCooldown.toFixed(1)} S` : '',
+      ].filter(Boolean).join(' · ');
       creatureNote.textContent = note;
       creatureNote.hidden = note === '';
 

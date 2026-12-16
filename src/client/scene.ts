@@ -20,7 +20,6 @@ import {
   Object3D,
   PerspectiveCamera,
   Points,
-  RingGeometry,
   Scene,
   type ShaderMaterial,
   SkinnedMesh,
@@ -28,6 +27,7 @@ import {
   type Texture,
   TextureLoader,
   Vector3,
+  Vector4,
   WebGLRenderer,
   type AnimationAction,
 } from 'three';
@@ -57,11 +57,12 @@ import { createPost } from './post.js';
 import { buildProps, type PropModels } from './props.js';
 import { buildSurfaceMeshes, setPixelTextures, type SurfaceTextures } from './surface-meshes.js';
 import {
-  BATTERY_LIGHT, BATTERY_LIGHT_REACH, BATTERY_LIGHT_RAYS, BATTERY_LIGHT_UNIFORMS, BATTERY_SPAWN, FIRE_LIGHT, FIRE_LIGHT_RAYS, FIRE_LIGHT_REACH,
+  BATTERY_LIGHT, BATTERY_LIGHT_REACH, BATTERY_LIGHT_RAYS, BATTERY_LIGHT_UNIFORMS, BATTERY_SPAWN, CANDLE_LIGHT_UNIFORMS, FIRE_LIGHT, FIRE_LIGHT_RAYS, FIRE_LIGHT_REACH,
   FIRE_LIGHT_UNIFORMS, FLASHLIGHT, HUNTER_RENDER_ORDER, MAX_BATTERY_LIGHTS, OUTLINE_MATERIAL, POOL_RAYS, POOL_UNIFORMS, RIM_RENDER_ORDER, SHADING, VFX, VFX_UNIFORMS, BATTERY_BODY_UNIFORMS, MOTE_COUNT, MOTE_PIXELS,
   batteryChargeFlash, batterySpawnPose, createBatteryMaterial, createBeamMaterial, createBlobShadowMaterial, createGlowMaterial,
   createHaloMaterial, createMoteMaterial, createOutlineMaterial, createRimMaterial, ditheredBody, syncVfxUniforms,
 } from './vfx.js';
+import { VISION, VISION_COLORS } from './vision.js';
 
 type Snapshot = Extract<ServerMessage, { type: 'snapshot' }>;
 // Rays across the cone for the drawn flashlight fan. Purely visual resolution.
@@ -375,7 +376,7 @@ export function createScene(
 
   // Bloom, the night grade and a Hunter's fear effects (post.ts) between the rendered scene and
   // the canvas. The fear animator (fear.ts) eases the effects and keeps the heartbeat.
-  const post = createPost(renderer, scene, camera);
+  const post = createPost(renderer, scene, camera, world.floorY, world.wallHeight);
   const fear = createFear();
   const startTime = performance.now();
 
@@ -687,23 +688,25 @@ export function createScene(
   // always for the Creature itself, and for a Hunter only while the server
   // says the Creature is revealed. There is no hidden mesh, shadow, or reflection.
   type CreatureMesh = {
-    group: Group; pose: Group; material: MeshStandardMaterial; outline: ShaderMaterial; ring: Mesh;
-    ringMaterial: MeshBasicMaterial; shadow: Mesh; motion: ReturnType<typeof hostMotion>;
+    group: Group; pose: Group; material: MeshStandardMaterial; outline: ShaderMaterial;
+    shadow: Mesh; motion: ReturnType<typeof hostMotion>;
     skeleton: SkinnedMesh['skeleton']; fade: number; fadeUniform: { value: number };
   };
   const smoke = createHostSmoke();
   let creature: CreatureMesh | null = null;
   const creatureFade = { value: 0 };
   const creatureBurn = { value: 0 };
-  const creatureMaterial = ditheredBody(creatureModel.material.clone(), creatureFade, creatureBurn);
+  const creatureSpectre = { value: new Vector4() };
+  const creatureMaterial = ditheredBody(creatureModel.material.clone(), creatureFade, creatureBurn, creatureSpectre);
   const creatureOutline = createOutlineMaterial(creatureFade, creatureBurn);
-  const creatureRingGeometry = new RingGeometry(GAMEPLAY.playerRadius + 2, GAMEPLAY.playerRadius + 6, 24);
-  const creatureRingMaterial = new MeshBasicMaterial({ color: '#e46448', transparent: true });
   // Movement and the eased facing outlive the mesh, so a Creature revealed again keeps the way
   // it faced. It starts facing +Z, toward the camera, as the server spawns it.
   let creatureFacing = Math.PI / 2;
   let creatureLastPosition: Position | null = null;
   let creatureMoving = false;
+  // How far the Creature's red vision has risen (null: this player is not the Creature), and the same eased.
+  let visionRise: number | null = null;
+  let visionBlend = 0;
 
   function ensureCreature(): CreatureMesh {
     if (creature) return creature;
@@ -732,12 +735,6 @@ export function createScene(
     if (!skeleton) throw new Error('Missing Host skeleton');
     const motion = hostMotion(model, creatureModel.clips);
     model.add(smoke.mesh);
-    // Sprint feedback: a flat ring on the floor under the Creature, fading with it.
-    const ring = new Mesh(creatureRingGeometry, creatureRingMaterial);
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.y = -(GAMEPLAY.playerRadius - 2);
-    ring.visible = false;
-    group.add(ring);
     // Its blob shadow is part of the group, so it exists exactly while the Creature mesh does.
     const shadow = blobShadow(CHARACTERS.CREATURE_SHADOW_RADIUS, creatureShadowMaterial);
     shadow.position.y = -GAMEPLAY.playerRadius + SHADOW_LIFT;
@@ -746,7 +743,7 @@ export function createScene(
     // The first snapshot after a reveal has nothing to compare with: no movement yet.
     creatureLastPosition = null;
     creature = {
-      group, pose, material: creatureMaterial, outline: creatureOutline, ring, ringMaterial: creatureRingMaterial,
+      group, pose, material: creatureMaterial, outline: creatureOutline,
       shadow, motion, skeleton, fade: 0, fadeUniform: creatureFade,
     };
     return creature;
@@ -819,7 +816,7 @@ export function createScene(
 
   // A shader compiles the first time something using it is drawn, which freezes that frame. So the
   // scene's first frame is drawn with everything that otherwise waits for its moment switched on (a
-  // lit flashlight, the Creature and its sprint ring, the batteries, the fear pass) and thrown away,
+  // lit flashlight, the Creature, the batteries, the fear pass) and thrown away,
   // while the map is loading rather than in the middle of a round. It is a real frame, through the
   // real passes, because a shader depends on what it draws into. The rest of that same render()
   // draws over it, so it never shows, and every frame after it resets what this switched on.
@@ -834,7 +831,6 @@ export function createScene(
     hunter.group.visible = hunter.beam.visible = hunter.glow.visible = true;
     const standIn = ensureCreature();
     standIn.group.position.copy(cameraAim);
-    standIn.ring.visible = true;
     creatureFade.value = 1;
     for (const pickup of pickups) pickup.pose.visible = pickup.shadow.visible = pickup.halo.visible = pickup.motes.visible = true;
     post.warmUp();
@@ -934,6 +930,25 @@ export function createScene(
     const fearFrame = fear.update(feeling ?? { stage: 0, t: 0 }, deltaSeconds);
     if (selfView) post.setFear(fearFrame, fearFocus(selfView.position, selfView.down), (now - startTime) / 1000);
     else post.setFear({ ...fearFrame, active: false }, { x: 0.5, y: 0.5, scale: 1, lineX: 0.5, lineY: 0.5 }, 0);
+    // The Creature's player sees through its red vision (vision.ts) exactly while the Hunters cannot see it:
+    // the reverse of when the server sends them its position (snapshotFor). The change is eased from wherever
+    // it stands, so a flicker of light never makes it jump. A new Creature starts as it is.
+    if (snapshot?.role !== 'creature' || !VFX.creatureVision) visionRise = null;
+    else {
+      const unseen = !snapshot.revealed && !snapshot.catch && !exorcism;
+      if (visionRise === null) visionRise = unseen ? 1 : 0;
+      else if (unseen) visionRise = Math.min(1, visionRise + deltaSeconds / Math.max(VISION.HIDE_SECONDS, 1e-3));
+      else visionRise = Math.max(0, visionRise - deltaSeconds / Math.max(VISION.SEEN_SECONDS, 1e-3));
+    }
+    visionBlend = smooth(visionRise ?? 0);
+    creatureSpectre.value.set(visionBlend, VISION.PAINT, VISION.RIM, VISION.RIM_CURVE);
+    const candles = 1 + (VISION.CANDLES - 1) * visionBlend;
+    CANDLE_LIGHT_UNIFORMS.candleLightIntensity.value *= candles;
+    CANDLE_LIGHT_UNIFORMS.candleLightMax.value *= candles;
+    // Its fear ring shows only while the guests can feel it (hunterFear).
+    const feared = snapshot?.role === 'creature' && snapshot.roundState === 'running' && !snapshot.burning && !caught && !exorcism;
+    post.setVision(visionBlend, (now - startTime) / 1000, feared
+      ? { ...snapshot.creature, inner: tuning.proximityImmediate, outer: tuning.proximityUneasy } : null);
     for (const view of snapshot?.hunters ?? []) {
       const mesh = ensureHunter(view.id);
       mesh.group.visible = true;
@@ -1084,7 +1099,6 @@ export function createScene(
       mesh.outline.visible = VFX.outline || creatureView.staggered;
       mesh.outline.uniforms.vfxOutlineColor.value.set(creatureView.staggered ? SHADING.STAGGER_OUTLINE_COLOR : '#000000');
       mesh.outline.uniforms.vfxOutlineWidth.value = creatureView.staggered ? SHADING.STAGGER_OUTLINE_WIDTH : SHADING.OUTLINE_WIDTH;
-      mesh.ring.visible = creatureView.sprinting;
       mesh.shadow.visible = VFX.blobShadows;
       mesh.shadow.scale.set(CHARACTERS.CREATURE_SHADOW_RADIUS, 1, CHARACTERS.CREATURE_SHADOW_RADIUS);
       // Normal visibility uses the server's reveal countdown. The two cutscenes
@@ -1097,7 +1111,6 @@ export function createScene(
       mesh.fadeUniform.value = exorcism && mesh.fade > 0 ? 1 : mesh.fade;
       const trail = pair || exorcism ? 0 : creatureView.sprinting ? 1 : creatureMoving ? .4 : 0;
       smoke.update(seconds, mesh.fade, trail, deltaSeconds, pair, creatureModel.scale);
-      mesh.ringMaterial.opacity = mesh.fade;
       creatureShadowMaterial.uniforms.opacity.value = SHADING.CREATURE_BLOB_SHADOW_OPACITY * mesh.fade;
     } else {
       removeCreature();
@@ -1154,8 +1167,6 @@ export function createScene(
     smoke.dispose();
     creatureMaterial.dispose();
     creatureOutline.dispose();
-    creatureRingGeometry.dispose();
-    creatureRingMaterial.dispose();
     // The loaded models' own materials and the outline are every scene's: freeing one here would
     // delete its shader, and the next map's first frame would compile it again.
     const shared = new Set<unknown>([OUTLINE_MATERIAL]);
@@ -1173,5 +1184,12 @@ export function createScene(
     if (!keepRenderer) renderer.dispose();
   }
 
-  return { render, resize, dispose, previewSparkle, previewExorcism, renderer, aspect: CAMERA.aspect };
+  return {
+    render, resize, dispose, previewSparkle, previewExorcism, renderer, aspect: CAMERA.aspect,
+    // The colour beyond the map in the last frame, for the letterbox round the canvas.
+    get backdrop() {
+      return visionBlend === 0 ? NIGHT.BACKGROUND_COLOR
+        : `color-mix(in srgb, ${VISION_COLORS.RAMP_VOID} ${(visionBlend * 100).toFixed(1)}%, ${NIGHT.BACKGROUND_COLOR})`;
+    },
+  };
 }

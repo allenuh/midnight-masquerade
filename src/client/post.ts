@@ -1,9 +1,10 @@
 // Post-processing over the finished picture: a soft bloom on the brightest things (the lens
 // glow, the burning Creature, the core of a flashlight's pool) and a quiet night grade with a
-// vignette, both switched live by VFX.bloom and VFX.grade (vfx.ts); and a Hunter's fear effects
-// (fear.ts), which are the proximity warning and so are never switched off.
+// vignette, both switched live by VFX.bloom and VFX.grade (vfx.ts); a Hunter's fear effects
+// (fear.ts), which are the proximity warning and so are never switched off; and the Creature's red
+// vision (vision.ts).
 import {
-  type Camera, Color, HalfFloatType, type Scene, Vector2, type WebGLRenderer, WebGLRenderTarget,
+  Color, DepthTexture, HalfFloatType, type PerspectiveCamera, type Scene, Vector2, type WebGLRenderer, WebGLRenderTarget,
 } from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
@@ -12,6 +13,7 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import type { FearFrame } from './fear.js';
 import { VFX } from './vfx.js';
+import { type FearRing, VisionPass } from './vision.js';
 
 // The look values below are plain objects read every frame, so the debug menu can edit them live;
 // the shaders' uniforms carry the same names as the values.
@@ -291,17 +293,24 @@ export type FearFocus = { x: number; y: number; scale: number; lineX: number; li
 
 export type Post = {
   render: () => void; warmUp: () => void; setFear: (frame: FearFrame, focus: FearFocus, time: number) => void;
+  // `blend` is how far the red vision has risen over the ordinary picture: 0 is off, 1 is all red.
+  setVision: (blend: number, time: number, ring: FearRing | null) => void;
   setSize: (width: number, height: number) => void; dispose: () => void;
 };
 
 // The composer renders the scene into a half-float target (so bright light can exceed 1 for the
 // bloom), then blooms, grades, and converts to the canvas's colour space in OutputPass, as rendering
-// straight to it did. With bloom and grade off and no fear, it renders straight to the canvas. The
+// straight to it did. With bloom and grade off, no fear and no vision, it renders straight to the canvas. The
 // game has no anti-aliasing anywhere, on purpose: hard edges suit its look.
-export function createPost(renderer: WebGLRenderer, scene: Scene, camera: Camera): Post {
-  const target = new WebGLRenderTarget(MIN_SIZE, MIN_SIZE, { type: HalfFloatType });
+export function createPost(renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera, floorY: number, wallHeight: number): Post {
+  const target = new WebGLRenderTarget(MIN_SIZE, MIN_SIZE, {
+    type: HalfFloatType, depthTexture: new DepthTexture(MIN_SIZE, MIN_SIZE),
+  });
   const composer = new EffectComposer(renderer, target);
   composer.addPass(new RenderPass(scene, camera));
+  const vision = new VisionPass(camera, floorY, wallHeight);
+  vision.enabled = false;
+  composer.addPass(vision);
   const bloom = new UnrealBloomPass(new Vector2(MIN_SIZE, MIN_SIZE), BLOOM.BLOOM_STRENGTH, BLOOM.BLOOM_RADIUS, BLOOM.BLOOM_THRESHOLD);
   composer.addPass(bloom);
   const grade = new ShaderPass(GRADE_SHADER);
@@ -325,7 +334,7 @@ export function createPost(renderer: WebGLRenderer, scene: Scene, camera: Camera
   return {
     render() {
       syncLook();
-      if (!VFX.bloom && !VFX.grade && !fear.enabled) {
+      if (!VFX.bloom && !VFX.grade && !fear.enabled && !vision.enabled) {
         renderer.setRenderTarget(null);
         renderer.render(scene, camera);
         return;
@@ -338,9 +347,9 @@ export function createPost(renderer: WebGLRenderer, scene: Scene, camera: Camera
     // render() and setFear() put back what is really on.
     warmUp() {
       syncLook();
-      bloom.enabled = grade.enabled = fear.enabled = true;
+      bloom.enabled = grade.enabled = fear.enabled = vision.enabled = true;
       composer.render();
-      fear.enabled = false;
+      fear.enabled = vision.enabled = false;
     },
     setFear(frame, focus, time) {
       fear.enabled = frame.active;
@@ -354,6 +363,12 @@ export function createPost(renderer: WebGLRenderer, scene: Scene, camera: Camera
         uniforms[key].value = frame[key];
       }
     },
+    setVision(blend, time, ring) {
+      vision.enabled = blend > 0;
+      vision.blend = blend;
+      vision.time = time;
+      vision.ring = ring;
+    },
     setSize(width, height) {
       composer.setPixelRatio(renderer.getPixelRatio());
       composer.setSize(Math.max(width, MIN_SIZE), Math.max(height, MIN_SIZE));
@@ -361,6 +376,7 @@ export function createPost(renderer: WebGLRenderer, scene: Scene, camera: Camera
       fear.uniforms.pixels.value = Math.max(height, MIN_SIZE) * renderer.getPixelRatio();
     },
     dispose() {
+      vision.dispose();
       bloom.dispose();
       grade.dispose();
       fear.dispose();
