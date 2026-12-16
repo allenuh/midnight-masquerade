@@ -750,8 +750,8 @@ test('Hunters reveal and damage the Creature, a downed Hunter is revived by a te
 
     // Defeat: A leaves the lane, the Creature is parked close in front of C — the Hunter
     // that has not spent any battery yet — and C holds the light until the Creature's HP
-    // reaches zero. Along the way the stagger expires while the Creature is still lit, then
-    // the cooldown lets it stagger again. The distance is short enough that the beam still
+    // reaches zero. The stagger expires along the way, and the Creature is not staggered again
+    // while it stays lit. The distance is short enough that the beam still
     // reaches after the battery has dropped through its stages.
     expect(await drive(a.page, () => positionOf(a), farCorner(othersFor(a)), { avoid: othersFor(a), arrive: 30, running })).toBe(true);
     const killer = standing().find((hunter) => hunter !== rescuer && hunter.network.own().battery === MAX_BATTERY) ?? rescuer;

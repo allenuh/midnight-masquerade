@@ -56,8 +56,8 @@ export const GAMEPLAY = {
     respawnSeconds: 17,
     radius: 10,
   },
-  // The stagger cooldown starts at the same moment as the stagger, so with these values the
-  // Creature is frozen for 1 s and then has 5 s of light exposure that cannot stagger it again.
+  // Light held on the Creature staggers it once. It can be staggered again only after
+  // staggerCooldownSeconds in a row out of every beam: any light in between starts them over.
   // attackCooldownSeconds follows every successful tag: one Hunter can go down per cooldown.
   // Every flashlight hit sets the burn to burnSeconds, and a burning Creature cannot tag.
   // Light held on it keeps the timer at full, so this is how long after the beam leaves

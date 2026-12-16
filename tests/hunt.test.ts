@@ -179,11 +179,11 @@ test('contact with a staggered or burning Creature is not a tag, but it can tag 
   assert.equal(game.result, null);
 });
 
-test('continuous light during the stagger cooldown keeps damaging and revealing but never re-staggers', () => {
+test('light held on the Creature keeps damaging and revealing but staggers it only once', () => {
   const game = huntGame(LANE_HUNTER, LANE_CREATURE);
   step(game, 1, { light: true });
   const hpAtReveal = game.creatureState.hp;
-  // The stagger ends while the cooldown is still running; the light stays on throughout.
+  // The stagger ends; the light stays on throughout, for well past the cooldown's length.
   step(game, staggerTicks - 1, { light: true });
   assert.equal(isStaggered(game.creatureState), true);
   step(game, 1, { light: true });
@@ -193,8 +193,10 @@ test('continuous light during the stagger cooldown keeps damaging and revealing 
   assert.ok(hpAtFreedom < hpAtReveal, 'damage continued through the stagger');
 
   let hp = hpAtFreedom;
-  for (let tick = staggerTicks + 1; tick < cooldownTicks; tick++) {
-    // Once, mid-cooldown, prove the lit Creature is free to move: at sprint speed, since the
+  const heldTicks = Math.floor(cooldownTicks * 1.5);
+  assert.ok(heldTicks * damagePerTick < GAMEPLAY.creature.maxHp, 'the Creature must outlive the light');
+  for (let tick = staggerTicks + 1; tick < heldTicks; tick++) {
+    // Once, along the way, prove the lit Creature is free to move: at sprint speed, since the
     // light keeps it burning.
     const moving = tick === staggerTicks + 10;
     const before = creaturePosition(game).x;
@@ -202,17 +204,56 @@ test('continuous light during the stagger cooldown keeps damaging and revealing 
     if (moving) closeTo(creaturePosition(game).x - before, sprintStep);
     assert.equal(game.creatureState.lit, true);
     assert.equal(isStaggered(game.creatureState), false, `no re-stagger at tick ${tick}`);
-    assert.equal(isOnStaggerCooldown(game.creatureState), true);
+    assert.equal(game.creatureState.staggerCooldownTicks, cooldownTicks, 'the cooldown waits while lit');
     assert.equal(isRevealed(game.creatureState), true);
     assert.equal(hunterView(game).creature?.staggered, false);
     closeTo(game.creatureState.hp, hp - damagePerTick);
     hp = game.creatureState.hp;
   }
-  // The cooldown expires on the next step, so that lit step staggers again.
+  // Only now, out of the light, does it run; the first hit after it staggers again.
+  step(game, cooldownTicks);
+  assert.equal(isOnStaggerCooldown(game.creatureState), false);
   step(game, 1, { light: true });
   assert.equal(isStaggered(game.creatureState), true);
-  assert.equal(isOnStaggerCooldown(game.creatureState), true);
   closeTo(creatureView(game).staggerCooldown, GAMEPLAY.creature.staggerCooldownSeconds);
+});
+
+test('the stagger cooldown needs unbroken time out of the light: any light starts it over', () => {
+  const game = huntGame(LANE_HUNTER, LANE_CREATURE);
+  const state = game.creatureState;
+  step(game, 1, { light: true });
+  // One step short of the cooldown, a single lit step: no stagger, and back to full.
+  step(game, cooldownTicks - 1);
+  assert.equal(state.staggerCooldownTicks, 1);
+  step(game, 1, { light: true });
+  assert.equal(isStaggered(state), false);
+  assert.equal(state.staggerCooldownTicks, cooldownTicks);
+  // Light too brief to be a hit (inside the effect delay) starts it over too.
+  game.tuning = { ...game.tuning, lightEffectDelaySeconds: 1 };
+  step(game, cooldownTicks - 1);
+  assert.equal(isBurning(state), false, 'the burn must be over, or any light is a hit');
+  const { hp } = state;
+  step(game, 1, { light: true });
+  assert.equal(state.hp, hp, 'not a hit');
+  assert.equal(state.staggerCooldownTicks, cooldownTicks);
+  // The whole cooldown unlit, then light held through the effect delay: staggered again.
+  step(game, cooldownTicks);
+  step(game, secondsToTicks(1), { light: true });
+  assert.equal(isStaggered(state), false);
+  step(game, 1, { light: true });
+  assert.equal(isStaggered(state), true);
+});
+
+test('a stagger cooldown of 0 still staggers once per exposure', () => {
+  const game = huntGame(LANE_HUNTER, LANE_CREATURE);
+  game.tuning = { ...game.tuning, staggerCooldownSeconds: 0 };
+  step(game, staggerTicks + 1, { light: true });
+  assert.equal(isStaggered(game.creatureState), false);
+  step(game, 30, { light: true });
+  assert.equal(isStaggered(game.creatureState), false);
+  step(game, 1);
+  step(game, 1, { light: true });
+  assert.equal(isStaggered(game.creatureState), true);
 });
 
 // A beam that only reveals: with a long effect delay it never hits, so the Creature never burns

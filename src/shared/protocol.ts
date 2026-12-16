@@ -169,7 +169,8 @@ export type CreatureSnapshot = RoundSnapshot & {
   facing: number;
   hp: number;
   // lit: a flashlight reached you this tick. revealed: the Hunters are receiving your position.
-  // staggered: you cannot move or tag. staggerCooldown: seconds until a hit can stagger again.
+  // staggered: you cannot move or tag. staggerCooldown: seconds out of the light until a
+  // hit can stagger again; it stays at full while lit.
   // sprinting: you moved at sprint speed this tick. sprintCooldown: seconds until you can sprint.
   // attackCooldown: seconds until contact can incapacitate another Hunter.
   // burning: a recent flashlight hit; contact cannot incapacitate. burnRemaining: seconds left.

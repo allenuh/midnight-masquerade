@@ -17,7 +17,8 @@ export type PlayerId = string;
 // Distinct Creature conditions, each its own countdown:
 //   revealed  (revealTicks > 0)          every Hunter receives the Creature position
 //   staggered (staggerTicks > 0)         the Creature cannot move or tag
-//   cooldown  (staggerCooldownTicks > 0) a flashlight hit damages and reveals but cannot stagger
+//   cooldown  (staggerCooldownTicks > 0) a flashlight hit damages and reveals but cannot stagger;
+//                                        counts down only while unlit, and any light restarts it
 //   sprint cooldown (sprintCooldownTicks > 0) the held sprint button does nothing
 //   attack cooldown (attackCooldownTicks > 0) contact cannot incapacitate another Hunter
 //   burning   (burnTicks > 0)            a flashlight hit was recent: contact cannot incapacitate,
@@ -456,7 +457,6 @@ export function stepGame(game: Game): void {
 
   state.revealTicks = Math.max(0, state.revealTicks - 1);
   state.staggerTicks = Math.max(0, state.staggerTicks - 1);
-  state.staggerCooldownTicks = Math.max(0, state.staggerCooldownTicks - 1);
   state.sprintCooldownTicks = Math.max(0, state.sprintCooldownTicks - 1);
   state.attackCooldownTicks = Math.max(0, state.attackCooldownTicks - 1);
   state.burnTicks = Math.max(0, state.burnTicks - 1);
@@ -556,17 +556,24 @@ export function stepGame(game: Game): void {
   // on the Creature, not merely sweep across it. A burning Creature has already been
   // exposed: until the burn (counted down above) wears off, every lit step is a hit.
   state.litTicks = state.lit ? state.litTicks + 1 : 0;
+  // One stagger per exposure: the cooldown a stagger starts runs only while no beam reaches the
+  // Creature, and any light, hit or not, sets it back to full. It is at least one tick, so even a
+  // cooldown of 0 needs the light to leave first.
+  const staggerCooldown = Math.max(1, secondsToTicks(tuning.staggerCooldownSeconds));
   if (state.lit) {
     state.revealTicks = secondsToTicks(tuning.visibilityLingerSeconds);
+    if (isOnStaggerCooldown(state)) state.staggerCooldownTicks = staggerCooldown;
     game.stats.exposureTicks += 1;
+  } else {
+    state.staggerCooldownTicks = Math.max(0, state.staggerCooldownTicks - 1);
   }
   if (state.lit && (isBurning(state) || state.litTicks > secondsToTicks(tuning.lightEffectDelaySeconds))) {
     state.hp = Math.max(0, state.hp - tuning.flashlightDamagePerSecond * STEP_SECONDS);
-    // Only a hit outside the cooldown staggers, and that hit also starts the cooldown,
-    // so continuous light never re-staggers until the cooldown has fully expired.
+    // Only a hit outside the cooldown staggers, and that hit also starts the cooldown, so
+    // light held on the Creature staggers it once, however long it is held.
     if (!isOnStaggerCooldown(state)) {
       state.staggerTicks = secondsToTicks(tuning.staggerSeconds);
-      state.staggerCooldownTicks = secondsToTicks(tuning.staggerCooldownSeconds);
+      state.staggerCooldownTicks = staggerCooldown;
     }
     // Every hit, in or out of the stagger cooldown, restarts the burn in full: it counts
     // down only from the last lit step, and there is no cooldown gating it.

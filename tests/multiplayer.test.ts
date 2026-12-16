@@ -404,10 +404,10 @@ test('multiple beams damage once per step, keep the reveal fresh, and never bypa
   assert.equal(state.revealTicks, lingerTicks);
   for (const view of allViews(game).hunters) assert.equal(view.creature?.staggered, true);
 
-  // Both beams held through the stagger and the whole cooldown: exactly one damage tick per
+  // Both beams held for longer than the stagger and the cooldown: exactly one damage tick per
   // step, the linger refreshed every step, and no second stagger.
   let hp = state.hp;
-  for (let tick = 1; tick < cooldownTicks; tick++) {
+  for (let tick = 1; tick < cooldownTicks * 1.5; tick++) {
     shine(game, [0, 1], 1);
     closeTo(state.hp, hp - damagePerTick, 1e-9);
     hp = state.hp;
@@ -415,17 +415,23 @@ test('multiple beams damage once per step, keep the reveal fresh, and never bypa
     assert.equal(state.staggerTicks, Math.max(0, staggerTicks - tick), `no re-stagger at tick ${tick}`);
     assert.equal(isOnStaggerCooldown(state), true);
   }
-  // A third beam joining in the last cooldown step changes nothing either.
+  // A third beam taking over as the first two go out is still the same exposure: no stagger.
   game.hunters[2].position = groundPosition(200, 130);
   game.hunters[2].facing = -Math.PI / 2;
   assert.equal(flashlightReaches(TEST_WORLD, game.hunters[2].position, game.hunters[2].facing, game.creature!.position), true);
   assert.equal(isStaggered(state), false);
-  // The cooldown expires on this step, so the next lit step staggers again: once.
-  shine(game, [0, 1, 2], 1);
-  assert.equal(isStaggered(state), true);
-  assert.equal(state.staggerTicks, staggerTicks);
+  shine(game, [2], 1);
+  assert.equal(state.lit, true);
+  assert.equal(isStaggered(state), false);
   assert.equal(state.staggerCooldownTicks, cooldownTicks);
   closeTo(state.hp, hp - damagePerTick, 1e-9);
+  // Out of every beam for the whole cooldown, then all three at once: staggered again, once.
+  shine(game, [], cooldownTicks);
+  assert.equal(isOnStaggerCooldown(state), false);
+  shine(game, [0, 1, 2], 1);
+  assert.equal(state.staggerTicks, staggerTicks);
+  assert.equal(state.staggerCooldownTicks, cooldownTicks);
+  closeTo(state.hp, hp - 2 * damagePerTick, 1e-9);
 });
 
 test('a sprinting Creature is sent to all four Hunters, and leaves all four payloads after the linger', () => {
