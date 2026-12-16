@@ -23,6 +23,7 @@ import {
   RingGeometry,
   Scene,
   type ShaderMaterial,
+  SkinnedMesh,
   SphereGeometry,
   type Texture,
   TextureLoader,
@@ -35,7 +36,9 @@ import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { clone as cloneModel } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import batteryModelUrl from './assets/battery.glb?url';
 import batteryGlowUrl from './assets/battery_glow.png?url';
-import creatureModelUrl from './assets/creature.glb?url';
+import creatureModelUrl from './assets/hollow-host.glb?url';
+import { catchFrame, hostMotion, HOST_CLIPS, type HostClips } from './host-motion.js';
+import { createHostSmoke } from './host-smoke.js';
 import hunterModelUrl from './assets/hunter.glb?url';
 import { flashlightRange } from '../shared/flashlight.js';
 import type { Tuning } from '../shared/tuning.js';
@@ -69,10 +72,8 @@ const FAN_RAYS = 32;
 // pose, which is the idle.
 const HUNTER_HEIGHT = 1.8 * 2 * GAMEPLAY.playerRadius;
 const WALK_FADE_SECONDS = 0.15;
-// The Creature model is scaled to this height (2.4x the collision sphere's diameter, towering
-// over a Hunter) and hovers with its lowest point CREATURE_HOVER above the floor.
-// Presentation only, like the Hunter's.
-const CREATURE_HEIGHT = 2.4 * 2 * GAMEPLAY.playerRadius;
+// Scale the art independently of the collision sphere.
+const CREATURE_HEIGHT = 1.10 * 2.4 * 2 * GAMEPLAY.playerRadius;
 const CREATURE_HOVER = 3;
 // How the players look and move, read every frame (the debug menu edits them live):
 // - Flat Hunter colours: SELF_COLOR for the viewer's own Hunter, TEAMMATE_COLOR for every other,
@@ -80,14 +81,11 @@ const CREATURE_HOVER = 3;
 // - WALK_RATE_SPEED: the Hunter speed (units/s) at which Walk plays at its authored rate.
 //   Playback scales with the room's tuned hunterSpeed, so a speed of 60 plays it at about 1.56x.
 //   Lower this for a faster walk.
-// - The Creature's Float always plays: at its authored rate while still, FLOAT_RATE_MOVING while
-//   moving, FLOAT_RATE_SPRINT while sprinting, easing between rates over FLOAT_RATE_EASE seconds.
-// - The server's Creature facing jumps straight to the held direction, so the model eases round
-//   to it at CREATURE_TURN_SPEED (radians per second), and leans CREATURE_LEAN radians into its
-//   travel while moving, CREATURE_SPRINT_LEAN while sprinting.
+// - Idle, Walk and Sprint blend over MOTION_BLEND_SECONDS. The lean is in the clips.
+//   The model eases toward the server facing at CREATURE_TURN_SPEED (radians per second).
 // - The emissive multiplier (r, g, b) on the Creature's texture: CREATURE_TINT, its own colours,
 //   and CREATURE_BURNING_TINT, the ember glow it takes while burning (unable to tag). Components
-//   above 1 brighten it; the charcoal robe needs a strong red to glow.
+//   above 1 brighten it; the hood is already red, so keep some detail in its folds.
 // - Blob shadow radii: under a Hunter and under the hovering Creature. A downed Hunter's
 //   stretches along its body.
 // - LENS_GLOW_RADIUS: the soft glow drawn at the flashlight's lens.
@@ -100,14 +98,10 @@ export const CHARACTERS = {
   TEAMMATE_COLOR: '#8fa3b8',
   DOWN_COLOR: '#563a3a',
   WALK_RATE_SPEED: 38.5,
-  FLOAT_RATE_MOVING: 1.6,
-  FLOAT_RATE_SPRINT: 2.4,
-  FLOAT_RATE_EASE: 0.25,
+  MOTION_BLEND_SECONDS: 0.24,
   CREATURE_TURN_SPEED: 7,
-  CREATURE_LEAN: 0.08,
-  CREATURE_SPRINT_LEAN: 0.14,
   CREATURE_TINT: [1, 1, 1],
-  CREATURE_BURNING_TINT: [7.3, 3.3, 1],
+  CREATURE_BURNING_TINT: [3.2, 1.65, .85],
   HUNTER_SHADOW_RADIUS: 14.5,
   CREATURE_SHADOW_RADIUS: 1.6 * GAMEPLAY.playerRadius,
   LENS_GLOW_RADIUS: 5,
@@ -164,25 +158,13 @@ export const NIGHT = {
 // renders fewer pixels, stretched up); SHOW_PROPS and SHOW_SURFACES hide the furniture and the
 // floors and walls.
 export const VIEW = { RENDER_SCALE: 1, SHOW_PROPS: true, SHOW_SURFACES: true };
-// The catch cutscene (snapshot.catch; the round is paused for the room's catchSeconds), read
-// every frame. The fixed camera dollies in on the pair, keeping its angle (the halos are posed
-// to it), to ZOOM times its usual distance, over ZOOM_IN_SECONDS, and back out over the last
-// ZOOM_OUT_SECONDS. The Creature plays Grab, stretched over the cutscene; LUNGE_FROM..LUNGE_TO
-// and RELEASE_FROM are where its lunge and release fall in that clip (as shares of it, from
-// art/animate_creature_grab.py), and it slides in over the lunge until its centre is
-// GRAB_DISTANCE from the Hunter's, and back over the release. The caught Hunter stands while it
-// is held, struggling by up to STRUGGLE units, and falls onto its back over the last
-// FALL_SECONDS. Fear effects ease out while it plays.
+// The catch cutscene's camera. It dollies straight in on the pair, keeping its angle (the halos are
+// posed to it), to ZOOM times its usual distance over ZOOM_IN_SECONDS, and back out over the last
+// ZOOM_OUT_SECONDS. The paired poses follow the same cutscene clock (host-motion.ts).
 export const CATCH = {
   ZOOM: 0.4,
   ZOOM_IN_SECONDS: 0.35,
   ZOOM_OUT_SECONDS: 0.4,
-  LUNGE_FROM: 0.19,
-  LUNGE_TO: 0.29,
-  RELEASE_FROM: 0.79,
-  GRAB_DISTANCE: 25,
-  STRUGGLE: 0.8,
-  FALL_SECONDS: 0.35,
 };
 // Blob shadows sit this far above the floor, under the flat flashlight fan.
 const SHADOW_LIFT = 0.5;
@@ -253,35 +235,33 @@ export function loadMaskModel(mask: MaskId): Promise<Object3D> {
   return loading;
 }
 
-// The Creature model and its clips, loaded once per page and cloned each time the Creature
-// appears: Float, always playing, Grab, the catch cutscene (art/animate_creature_grab.py), and
-// Exorcism, the cutscene when its HP reaches zero (art/animate_creature_exorcism.py).
-// `material` is its one textured emissive material ('Creature' in the file), tinted
-// while burning. `scale` fits it to CREATURE_HEIGHT; `lift` raises it so its lowest point
-// hovers CREATURE_HOVER above the floor. Like the Hunter, it faces +Z in the file.
+// The Host shares a single skin and painted atlas across all six clips.
 export type CreatureModel = {
-  scene: Object3D; float: AnimationClip; grab: AnimationClip; exorcism: AnimationClip; material: MeshStandardMaterial; scale: number; lift: number;
+  scene: Object3D; clips: HostClips; material: MeshStandardMaterial; scale: number; lift: number;
 };
 
 export async function loadCreatureModel(): Promise<CreatureModel> {
   const gltf = await new GLTFLoader().loadAsync(creatureModelUrl);
-  const float = AnimationClip.findByName(gltf.animations, 'Float');
-  if (!float) throw new Error('creature.glb has no Float animation');
-  const grab = AnimationClip.findByName(gltf.animations, 'Grab');
-  if (!grab) throw new Error('creature.glb has no Grab animation');
-  const exorcism = AnimationClip.findByName(gltf.animations, 'Exorcism');
-  if (!exorcism) throw new Error('creature.glb has no Exorcism animation');
+  const clips = {} as HostClips;
+  for (const name of HOST_CLIPS) {
+    const clip = AnimationClip.findByName(gltf.animations, name);
+    if (!clip) throw new Error('Hollow Host is missing ' + name);
+    clips[name] = clip;
+  }
   const meshes: Mesh[] = [];
-  gltf.scene.traverse((object) => {
-    if (object instanceof Mesh) meshes.push(object);
+  gltf.scene.traverse(object => {
+    if (object instanceof SkinnedMesh) {
+      object.frustumCulled = false;
+      meshes.push(object);
+    }
   });
-  const material = meshes.map((mesh) => mesh.material as unknown).find((candidate): candidate is MeshStandardMaterial =>
-    candidate instanceof MeshStandardMaterial && candidate.name === 'Creature');
-  if (!material) throw new Error('creature.glb has no Creature material');
+  const material = meshes[0]?.material;
+  if (!(material instanceof MeshStandardMaterial) || !material.emissiveMap) throw new Error('Missing Host paint');
+  material.emissiveMap.minFilter = NearestFilter;
   const bounds = new Box3().setFromObject(gltf.scene);
   const scale = CREATURE_HEIGHT / (bounds.max.y - bounds.min.y);
   addOutlineHulls(meshes);
-  return { scene: gltf.scene, float, grab, exorcism, material, scale, lift: CREATURE_HOVER - bounds.min.y * scale };
+  return { scene: gltf.scene, clips, material, scale, lift: CREATURE_HOVER - bounds.min.y * scale };
 }
 
 // The battery pickup model, loaded once per page and cloned per spawn point. `map` is its
@@ -321,6 +301,10 @@ function addOutlineHulls(meshes: Mesh[]): void {
     // Outline hull for this part, a child so it follows the animation. Its vertices are
     // welded and given smooth normals so the pushed-out hull does not split at hard edges.
     const hull = new BufferGeometry().setAttribute('position', mesh.geometry.getAttribute('position'));
+    if (mesh instanceof SkinnedMesh) {
+      hull.setAttribute('skinIndex', mesh.geometry.getAttribute('skinIndex'));
+      hull.setAttribute('skinWeight', mesh.geometry.getAttribute('skinWeight'));
+    }
     hull.setIndex(mesh.geometry.getIndex());
     const outlineGeometry = mergeVertices(hull);
     // Mirrored parts (negative scale: the feet and the flashlight) are wound the other way
@@ -335,7 +319,12 @@ function addOutlineHulls(meshes: Mesh[]): void {
       }
     }
     outlineGeometry.computeVertexNormals();
-    mesh.add(new Mesh(outlineGeometry, OUTLINE_MATERIAL));
+    if (mesh instanceof SkinnedMesh) {
+      const outline = new SkinnedMesh(outlineGeometry, OUTLINE_MATERIAL);
+      outline.bind(mesh.skeleton, mesh.bindMatrix);
+      outline.frustumCulled = false;
+      mesh.add(outline);
+    } else mesh.add(new Mesh(outlineGeometry, OUTLINE_MATERIAL));
   }
 }
 
@@ -379,7 +368,7 @@ export function createScene(
   const camera = new PerspectiveCamera(CAMERA.fieldOfView, CAMERA.aspect, CAMERA.near, CAMERA.far);
   camera.position.set(CAMERA.position.x, CAMERA.position.y, CAMERA.position.z);
   // Target determines the fixed rotation; no client movement or input controls this camera. Only
-  // the catch cutscene moves it, along its own view (see CATCH), from and back to this place.
+  // the two cutscenes move it, along its own view, from and back to this place.
   camera.lookAt(CAMERA.target.x, CAMERA.target.y, CAMERA.target.z);
   const cameraHome = camera.position.clone();
   const cameraAim = new Vector3(CAMERA.target.x, CAMERA.target.y, CAMERA.target.z);
@@ -697,26 +686,17 @@ export function createScene(
   // The Creature mesh exists only while this client holds a Creature position:
   // always for the Creature itself, and for a Hunter only while the server
   // says the Creature is revealed. There is no hidden mesh, shadow, or reflection.
-  // It is the creature.glb model, cloned on each appearance with its own Float mixer. Its materials,
-  // a copy of the textured one (for the burn tint) and of the outline (for the stagger), and its
-  // sprint ring's, stay for the whole scene: freeing them would delete the shaders only they use,
-  // which would then compile again, freezing a frame, the moment a Hunter next sees it. They hold
-  // nothing about where it is. Like a Hunter's, the group sits at the server's position and turns to
-  // the facing along local +X; `pose`, at the floor, carries the model and leans it into its travel.
-  // `fade` (0..1) is how much of it is drawn while it dissolves in or out; its body and outline
-  // share `fadeUniform`. `grab` is the catch cutscene's clip, posed by hand from the cutscene's
-  // progress rather than played, and `grabWeight` how much of it shows over Float; `exorcism` and
-  // `exorcismWeight` are the same for the exorcism.
   type CreatureMesh = {
     group: Group; pose: Group; material: MeshStandardMaterial; outline: ShaderMaterial; ring: Mesh;
-    ringMaterial: MeshBasicMaterial; shadow: Mesh; mixer: AnimationMixer; float: AnimationAction;
-    grab: AnimationAction; grabWeight: number; exorcism: AnimationAction; exorcismWeight: number;
-    fade: number; fadeUniform: { value: number };
+    ringMaterial: MeshBasicMaterial; shadow: Mesh; motion: ReturnType<typeof hostMotion>;
+    skeleton: SkinnedMesh['skeleton']; fade: number; fadeUniform: { value: number };
   };
+  const smoke = createHostSmoke();
   let creature: CreatureMesh | null = null;
   const creatureFade = { value: 0 };
-  const creatureMaterial = ditheredBody(creatureModel.material.clone(), creatureFade);
-  const creatureOutline = createOutlineMaterial(creatureFade);
+  const creatureBurn = { value: 0 };
+  const creatureMaterial = ditheredBody(creatureModel.material.clone(), creatureFade, creatureBurn);
+  const creatureOutline = createOutlineMaterial(creatureFade, creatureBurn);
   const creatureRingGeometry = new RingGeometry(GAMEPLAY.playerRadius + 2, GAMEPLAY.playerRadius + 6, 24);
   const creatureRingMaterial = new MeshBasicMaterial({ color: '#e46448', transparent: true });
   // Movement and the eased facing outlive the mesh, so a Creature revealed again keeps the way
@@ -724,7 +704,6 @@ export function createScene(
   let creatureFacing = Math.PI / 2;
   let creatureLastPosition: Position | null = null;
   let creatureMoving = false;
-  let creatureLean = 0;
 
   function ensureCreature(): CreatureMesh {
     if (creature) return creature;
@@ -740,20 +719,19 @@ export function createScene(
     pose.add(model);
     // Each appearance starts fully dissolved and fades in (render).
     creatureFade.value = 0;
+    // SkeletonUtils clones the skin per mesh. Share the same cloned bones
+    // and one GPU bone texture across the body parts and their outlines.
+    let skeleton: SkinnedMesh['skeleton'] | undefined;
     model.traverse((object) => {
-      if (!(object instanceof Mesh)) return;
+      if (!(object instanceof SkinnedMesh)) return;
+      skeleton ??= object.skeleton;
+      object.skeleton = skeleton;
       if (object.material === creatureModel.material) object.material = creatureMaterial;
       else if (object.material === OUTLINE_MATERIAL) object.material = creatureOutline;
     });
-    const mixer = new AnimationMixer(model);
-    const float = mixer.clipAction(creatureModel.float).play();
-    // Grab runs but never advances on its own: render sets its time from the cutscene.
-    const grab = mixer.clipAction(creatureModel.grab).play();
-    grab.paused = true;
-    grab.setEffectiveWeight(0);
-    const exorcism = mixer.clipAction(creatureModel.exorcism).play();
-    exorcism.paused = true;
-    exorcism.setEffectiveWeight(0);
+    if (!skeleton) throw new Error('Missing Host skeleton');
+    const motion = hostMotion(model, creatureModel.clips);
+    model.add(smoke.mesh);
     // Sprint feedback: a flat ring on the floor under the Creature, fading with it.
     const ring = new Mesh(creatureRingGeometry, creatureRingMaterial);
     ring.rotation.x = -Math.PI / 2;
@@ -768,16 +746,18 @@ export function createScene(
     // The first snapshot after a reveal has nothing to compare with: no movement yet.
     creatureLastPosition = null;
     creature = {
-      group, pose, material: creatureMaterial, outline: creatureOutline, ring, ringMaterial: creatureRingMaterial, shadow, mixer, float, grab,
-      grabWeight: 0, exorcism, exorcismWeight: 0, fade: 0, fadeUniform: creatureFade,
+      group, pose, material: creatureMaterial, outline: creatureOutline, ring, ringMaterial: creatureRingMaterial,
+      shadow, motion, skeleton, fade: 0, fadeUniform: creatureFade,
     };
     return creature;
   }
 
-  // Everything it is made of is shared with the next appearance, so there is nothing to free.
+  // Release this appearance's GPU skin while retaining the shared atlas and meshes.
   function removeCreature(): void {
     if (!creature) return;
     scene.remove(creature.group);
+    smoke.mesh.removeFromParent();
+    creature.skeleton.dispose();
     creature = null;
   }
 
@@ -806,11 +786,9 @@ export function createScene(
   let lastWidth = 1;
   let lastHeight = 1;
 
-  // The catch cutscene's clock in seconds (null while none plays), the camera's aim on the pair
-  // (CATCH_FOCUS_HEIGHT above the floor, about mid-body) and its place there.
+  // The catch clock is also the timeline for the paired animation and its camera.
   let catchClock: number | null = null;
-  const CATCH_FOCUS_HEIGHT = 25;
-  const GRAB_BLEND_SECONDS = 0.1;
+  const CATCH_FOCUS_HEIGHT = CREATURE_HEIGHT * .54;
   const catchFocus = new Vector3();
   const catchCamera = new Vector3();
   // The exorcism cutscene's clock in seconds (null while none plays), and the debug menu's replay of
@@ -915,6 +893,9 @@ export function createScene(
     const catchProgress = catchClock === null ? 0 : Math.min(1, catchClock / catchSeconds);
     const caughtHunter = caught ? snapshot?.hunters.find((view) => view.id === caught.hunter) : undefined;
     const caughtCreature = snapshot?.role === 'creature' ? snapshot.creature : snapshot?.creature?.position;
+    const pair = caughtHunter && caughtCreature
+      ? catchFrame(catchProgress, caughtCreature, caughtHunter.position, caughtHunter.facing + Math.PI, creatureModel.scale)
+      : null;
     // The exorcism: the same clock as the catch's, or the debug menu's replay of it.
     const exorcismSeconds = Math.max(tuning.exorcismSeconds, 1e-3);
     if (snapshot?.exorcism) {
@@ -931,7 +912,7 @@ export function createScene(
     // on the Creature in the exorcism.
     camera.position.copy(cameraHome);
     if (catchClock !== null && caughtHunter && caughtCreature) {
-      const zoom = smooth(Math.min(1, catchClock / CATCH.ZOOM_IN_SECONDS, (catchSeconds - catchClock) / CATCH.ZOOM_OUT_SECONDS));
+      const zoom = smooth(Math.min(1, catchClock / Math.max(.001, CATCH.ZOOM_IN_SECONDS), (catchSeconds - catchClock) / Math.max(.001, CATCH.ZOOM_OUT_SECONDS)));
       const focus = catchFocus.set(
         (caughtHunter.position.x + caughtCreature.x) / 2, world.floorY + CATCH_FOCUS_HEIGHT, (caughtHunter.position.z + caughtCreature.z) / 2,
       );
@@ -964,14 +945,13 @@ export function createScene(
       mesh.group.position.set(view.position.x, view.position.y, view.position.z);
       // A positive rotation about Y turns local +X toward -Z; the facing angle runs +X toward +Z.
       mesh.group.rotation.y = -view.facing;
-      // How far down it lies, 0 standing to 1 on its back. The Hunter being caught is held up by
-      // the Creature, struggling, and falls over the last CATCH.FALL_SECONDS of the cutscene.
-      const held = catchClock !== null && caught?.hunter === view.id;
-      const downAmount = held ? smooth((catchClock! - (catchSeconds - CATCH.FALL_SECONDS)) / Math.max(CATCH.FALL_SECONDS, 1e-3))
-        : view.down ? 1 : 0;
-      const struggling = held && catchProgress > CATCH.LUNGE_TO && catchProgress < CATCH.RELEASE_FROM;
-      mesh.pose.position.x = struggling ? CATCH.STRUGGLE * Math.sin(now * 0.047) : 0;
-      mesh.pose.position.z = struggling ? CATCH.STRUGGLE * Math.sin(now * 0.061 + 1.3) : 0;
+      const held = caught?.hunter === view.id ? pair : null;
+      const downAmount = held ? held.fall : view.down ? 1 : 0;
+      if (held) {
+        mesh.group.position.x = held.hunterX;
+        mesh.group.position.z = held.hunterZ;
+        mesh.group.rotation.y += held.hunterTurn;
+      }
       mesh.material.emissive.set(downAmount >= 0.5 ? CHARACTERS.DOWN_COLOR : view.id === self ? CHARACTERS.SELF_COLOR : CHARACTERS.TEAMMATE_COLOR);
       // The shadow follows the body: round under a standing Hunter, stretched along a downed one,
       // whose head points away from its facing.
@@ -981,8 +961,8 @@ export function createScene(
       mesh.shadow.scale.z = CHARACTERS.HUNTER_SHADOW_RADIUS;
       // Down: tipped onto its back (face up, head away from its facing), lifted so the back
       // rests on the floor. It cannot move, turn, or shine.
-      mesh.pose.rotation.z = (Math.PI / 2) * downAmount;
-      mesh.pose.position.y = -GAMEPLAY.playerRadius + hunterModel.backDepth * downAmount;
+      mesh.pose.rotation.z = (Math.PI / 2) * downAmount - (held?.tilt ?? 0);
+      mesh.pose.position.y = -GAMEPLAY.playerRadius + hunterModel.backDepth * downAmount + (held?.lift ?? 0);
       // Walk plays while the Hunter moves and fades back to the rest pose when it stops.
       if (newSnapshot) {
         const last = mesh.lastPosition;
@@ -992,7 +972,9 @@ export function createScene(
       const targetWeight = mesh.moving && !view.down ? 1 : 0;
       const step = deltaSeconds / WALK_FADE_SECONDS;
       mesh.walkWeight += Math.max(-step, Math.min(step, targetWeight - mesh.walkWeight));
-      mesh.walk.setEffectiveWeight(mesh.walkWeight);
+      mesh.walk.paused = !!held;
+      if (held) mesh.walk.time = (.28 + held.frame * .045) % hunterModel.walk.duration;
+      mesh.walk.setEffectiveWeight(held ? held.kick : mesh.walkWeight);
       mesh.walk.timeScale = tuning.hunterSpeed / CHARACTERS.WALK_RATE_SPEED;
       mesh.mixer.update(deltaSeconds);
       // `light` is already false on an empty battery, so a depleted flashlight draws nothing.
@@ -1067,16 +1049,9 @@ export function createScene(
       const mesh = ensureCreature();
       const { position } = creatureView;
       mesh.group.position.set(position.x, position.y, position.z);
-      // In a catch it slides in over its lunge until it is CATCH.GRAB_DISTANCE from the Hunter
-      // (its arms reach the Hunter's sides from there), and back over the release.
-      if (catchClock !== null && caughtHunter) {
-        const dx = caughtHunter.position.x - position.x;
-        const dz = caughtHunter.position.z - position.z;
-        const apart = Math.hypot(dx, dz);
-        const reach = smooth((catchProgress - CATCH.LUNGE_FROM) / Math.max(CATCH.LUNGE_TO - CATCH.LUNGE_FROM, 1e-3))
-          * (1 - smooth((catchProgress - CATCH.RELEASE_FROM) / Math.max(1 - CATCH.RELEASE_FROM, 1e-3)));
-        const slide = Math.max(0, apart - CATCH.GRAB_DISTANCE) * reach;
-        if (apart > 1e-6) mesh.group.position.add(catchFocus.set((dx / apart) * slide, 0, (dz / apart) * slide));
+      if (pair) {
+        mesh.group.position.x = pair.hostX;
+        mesh.group.position.z = pair.hostZ;
       }
       // Moving: did the position change between two snapshots. The facing comes from the
       // server, so it turns even while a wall stops the Creature, eased at a fixed rate.
@@ -1087,36 +1062,18 @@ export function createScene(
       }
       // In the exorcism it turns to the camera (+Z), so its raised face and arms read.
       const turn = wrapAngle((exorcism ? Math.PI / 2 : creatureView.facing) - creatureFacing);
-      const { CREATURE_LEAN, CREATURE_SPRINT_LEAN, FLOAT_RATE_EASE } = CHARACTERS;
       // In a catch it faces the Hunter at once (the server turned it there).
       creatureFacing = catchClock !== null ? creatureView.facing
         : wrapAngle(creatureFacing + Math.sign(turn) * Math.min(Math.abs(turn), CHARACTERS.CREATURE_TURN_SPEED * deltaSeconds));
-      mesh.group.rotation.y = -creatureFacing;
-      // Leaning forward is a negative turn about the pose's Z (its +X is the facing). It eases to
-      // the sprint lean, the moving lean or upright, at a rate that reaches the deepest one in
-      // FLOAT_RATE_EASE. Grab and Exorcism do their own leaning.
-      const leanTarget = catchClock !== null || exorcism ? 0 : creatureView.sprinting ? CREATURE_SPRINT_LEAN : creatureMoving ? CREATURE_LEAN : 0;
-      const leanStep = (Math.max(CREATURE_LEAN, CREATURE_SPRINT_LEAN) * deltaSeconds) / FLOAT_RATE_EASE;
-      creatureLean += Math.max(-leanStep, Math.min(leanStep, leanTarget - creatureLean));
-      mesh.pose.rotation.z = -creatureLean;
-      // Drawn up off the floor as it burns away.
+      mesh.group.rotation.y = -creatureFacing + (pair?.hostTurn ?? 0);
       mesh.pose.position.y = -GAMEPLAY.playerRadius + (exorcism?.lift ?? 0);
-      const rate = creatureView.sprinting ? CHARACTERS.FLOAT_RATE_SPRINT : creatureMoving ? CHARACTERS.FLOAT_RATE_MOVING : 1;
-      mesh.float.timeScale += (rate - mesh.float.timeScale) * Math.min(1, deltaSeconds / FLOAT_RATE_EASE);
-      // Grab follows the cutscene's progress, taking over from Float within GRAB_BLEND_SECONDS
-      // and handing back as quickly once it is over (Grab ends in Float's rest pose).
-      const grabStep = deltaSeconds / GRAB_BLEND_SECONDS;
-      mesh.grabWeight = Math.min(1, Math.max(0, mesh.grabWeight + (catchClock !== null ? grabStep : -grabStep)));
-      if (catchClock !== null) mesh.grab.time = catchProgress * creatureModel.grab.duration;
-      mesh.grab.setEffectiveWeight(mesh.grabWeight);
-      // Exorcism takes over the same way, from the timeline. It never hands back in a round, since
-      // the Creature is gone by its end; only the debug menu's replay does.
-      const exorcismStep = deltaSeconds / Math.max(EXORCISM.BLEND_SECONDS, 1e-3);
-      mesh.exorcismWeight = Math.min(1, Math.max(0, mesh.exorcismWeight + (exorcism ? exorcismStep : -exorcismStep)));
-      if (exorcism) mesh.exorcism.time = exorcism.clip * creatureModel.exorcism.duration;
-      mesh.exorcism.setEffectiveWeight(mesh.exorcismWeight);
-      mesh.float.setEffectiveWeight(Math.max(0, 1 - mesh.grabWeight - mesh.exorcismWeight));
-      mesh.mixer.update(deltaSeconds);
+      mesh.motion({
+        moving: creatureMoving, sprinting: creatureView.sprinting,
+        staggered: creatureView.staggered, staggerSeconds: tuning.staggerSeconds,
+        catchProgress: pair ? catchProgress : null,
+        // The visible performance occupies the first 58 percent of the authored six seconds.
+        exorcismProgress: exorcism ? exorcism.clip * .58 : null,
+      }, deltaSeconds, CHARACTERS.MOTION_BLEND_SECONDS, EXORCISM.BLEND_SECONDS);
       // Burning feedback: the whole model glows ember red while the Creature cannot tag, and hotter
       // still as the exorcism burns it away.
       const [red, green, blue] = creatureView.burning || exorcism ? CHARACTERS.CREATURE_BURNING_TINT : CHARACTERS.CREATURE_TINT;
@@ -1130,15 +1087,16 @@ export function createScene(
       mesh.ring.visible = creatureView.sprinting;
       mesh.shadow.visible = VFX.blobShadows;
       mesh.shadow.scale.set(CHARACTERS.CREATURE_SHADOW_RADIUS, 1, CHARACTERS.CREATURE_SHADOW_RADIUS);
-      // The fade, on a Hunter's screen only: it dissolves in over CREATURE_FADE_IN_SECONDS, and out
-      // with the server's reveal countdown over its last CREATURE_FADE_OUT_SECONDS, so it is all but
-      // gone by the step the server stops sending it. The Creature always sees itself whole, except in
-      // the exorcism, which dissolves it the same way on every screen.
+      // Normal visibility uses the server's reveal countdown. The two cutscenes
+      // override that fade for everyone, with a rising burn edge in Exorcism.
       const fadeTarget = snapshot?.role === 'creature' ? 1
         : Math.min(1, (snapshot?.creature?.revealRemaining ?? 0) / Math.max(CHARACTERS.CREATURE_FADE_OUT_SECONDS, 1e-3));
-      mesh.fade = exorcism ? exorcism.fade : snapshot?.role === 'creature' ? 1
+      mesh.fade = exorcism ? exorcism.fade : pair || snapshot?.role === 'creature' ? 1
         : Math.min(fadeTarget, mesh.fade + deltaSeconds / Math.max(CHARACTERS.CREATURE_FADE_IN_SECONDS, 1e-3));
-      mesh.fadeUniform.value = mesh.fade;
+      creatureBurn.value = exorcism ? 1 - exorcism.fade : 0;
+      mesh.fadeUniform.value = exorcism && mesh.fade > 0 ? 1 : mesh.fade;
+      const trail = pair || exorcism ? 0 : creatureView.sprinting ? 1 : creatureMoving ? .4 : 0;
+      smoke.update(seconds, mesh.fade, trail, deltaSeconds, pair, creatureModel.scale);
       mesh.ringMaterial.opacity = mesh.fade;
       creatureShadowMaterial.uniforms.opacity.value = SHADING.CREATURE_BLOB_SHADOW_OPACITY * mesh.fade;
     } else {
@@ -1192,6 +1150,8 @@ export function createScene(
     shadowGeometry.dispose();
     shadowMaterial.dispose();
     creatureShadowMaterial.dispose();
+    removeCreature();
+    smoke.dispose();
     creatureMaterial.dispose();
     creatureOutline.dispose();
     creatureRingGeometry.dispose();

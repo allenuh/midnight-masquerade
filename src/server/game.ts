@@ -710,9 +710,9 @@ export function snapshotFor(game: Game, player: PlayerId): HunterSnapshot | Crea
       dread: hunterDread(game, self),
       creatureHp: state.hp,
     };
-    // The Creature position exists in this payload only while revealed (or being exorcised, whatever
-    // the room's linger is). Once the linger expires the key is gone, not merely flagged invisible.
-    if (isRevealed(state) || game.exorcism) {
+    // The two public cutscenes show the Creature even in a zero-linger room.
+    // Otherwise the position is sent only while revealed.
+    if (isRevealed(state) || game.catch || game.exorcism) {
       snapshot.creature = {
         position: copyPosition(game.creature.position), facing: game.creature.facing,
         staggered: isStaggered(state), sprinting: state.sprinting, burning: isBurning(state),

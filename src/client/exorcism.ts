@@ -3,10 +3,8 @@
 // plays the same thing and scene.ts only has to apply it. Read every frame.
 //
 // The beats, as shares of the cutscene so they follow the room's length:
-// - The Creature plays Exorcism (art/animate_creature_exorcism.py), stretched from the start to
-//   DISSOLVE_TO: it flinches, throws its arms up and its head back, and holds there trembling, burning
-//   as usual and rising LIFT units off the floor. BLEND_SECONDS takes it from and back to Float.
-// - DISSOLVE_FROM..DISSOLVE_TO: it dissolves in the same ordered dither as when it hides, glowing
+// - The Host flinches and rises in the clip itself. LIFT adds extra height if desired.
+// - DISSOLVE_FROM..DISSOLVE_TO: the burn rises from the hem through the hood, glowing
 //   from CREATURE_BURNING_TINT to HOT_TINT and shedding ash (FIRE.ASH_*).
 // - Until then the flames keep mostly behind it, EARLY_FRONT times the usual share in front, so the
 //   pose and the face read.
@@ -21,9 +19,9 @@ export const EXORCISM = {
   ZOOM: 0.3,
   ZOOM_IN_SECONDS: 0.8,
   ZOOM_OUT_SECONDS: 0.7,
-  FOCUS_HEIGHT: 32,
+  FOCUS_HEIGHT: 45,
   BLEND_SECONDS: 0.12,
-  LIFT: 7,
+  LIFT: 0,
   DISSOLVE_FROM: 0.27,
   DISSOLVE_TO: 0.58,
   SWELL_FROM: 0.42,

@@ -235,7 +235,23 @@ float vfxBayer4(vec2 a) { return vfxBayer2(0.5 * a) * 0.25 + vfxBayer2(a) + 1.0 
 // the scene's light, light or shadow per screen pixel, with the edge between them broken up by
 // an ordered dither. `vfxFade` (0..1) dissolves the body in the same ordered dither: below 1, that
 // share of its pixels is drawn and the rest discarded (the Creature fading in and out, scene.ts).
+// Use the same moving edge on the painted skin and its outline. Its height
+// is measured after skinning, before the Host's game scale and translation.
+const BURN_EDGE = /* glsl */ `
+varying vec3 vfxLocal;
+uniform float vfxBurn;
+float burnEdge() {
+  vec3 cell = floor(vfxLocal * 32.0);
+  float grain = fract(sin(dot(cell, vec3(39.7, 11.3, 71.5))) * 273.83);
+  float wave = .13 * sin(9. * vfxLocal.x + 5. * vfxLocal.z);
+  return .32 * vfxLocal.y + wave + grain * .29 + .06 - 1.48 * vfxBurn;
+}
+`;
+
 function ditheredBodyShader(shader: WebGLProgramParametersWithUniforms): void {
+  shader.vertexShader = 'varying vec3 vfxLocal;\n' + shader.vertexShader.replace(
+    '#include <project_vertex>', '#include <project_vertex>\nvfxLocal = transformed;',
+  );
   shader.uniforms.vfxLightDirection = VFX_UNIFORMS.vfxLightDirection;
   shader.uniforms.vfxDitherShading = VFX_UNIFORMS.vfxDitherShading;
   shader.uniforms.vfxShadowStrength = VFX_UNIFORMS.vfxShadowStrength;
@@ -248,6 +264,7 @@ uniform float vfxShadowStrength;
 uniform float vfxDitherStart;
 uniform float vfxDitherWidth;
 uniform float vfxFade;
+${BURN_EDGE}
 ${BAYER_GLSL}
 ` + shader.fragmentShader.replace('#include <emissivemap_fragment>', /* glsl */ `#include <emissivemap_fragment>
 {
@@ -255,14 +272,20 @@ ${BAYER_GLSL}
   float vfxLight = clamp((dot(normal, vfxLightDirection) - vfxDitherStart) / vfxDitherWidth, 0.0, 1.0);
   float vfxShade = vfxLight > vfxBayer4(gl_FragCoord.xy) ? 1.0 : vfxShadowStrength;
   totalEmissiveRadiance *= mix(1.0, vfxShade, vfxDitherShading);
+  if (vfxBurn > 0.) {
+    float edge = burnEdge();
+    if (edge < 0.) discard;
+    totalEmissiveRadiance += vec3(2.8, .49, .046) * (1. - smoothstep(.03, .18, edge));
+  }
 }`);
 }
 
 // `fade` is the body's own dissolve uniform; without one it is always fully drawn.
-export function ditheredBody<T extends Material>(material: T, fade: { value: number } = { value: 1 }): T {
+export function ditheredBody<T extends Material>(material: T, fade = { value: 1 }, burn = { value: 0 }): T {
   material.onBeforeCompile = (shader) => {
     ditheredBodyShader(shader);
     shader.uniforms.vfxFade = fade;
+    shader.uniforms.vfxBurn = burn;
   };
   return material;
 }
@@ -271,7 +294,7 @@ export function ditheredBody<T extends Material>(material: T, fade: { value: num
 // its normal in screen space so the line has the same width everywhere on screen. Black at
 // OUTLINE_WIDTH; each material has its own colour and width so the Creature's can change. `fade`
 // dissolves it in the same dither as its body (ditheredBody).
-export function createOutlineMaterial(fade: { value: number } = { value: 1 }): ShaderMaterial {
+export function createOutlineMaterial(fade = { value: 1 }, burn = { value: 0 }): ShaderMaterial {
   return new ShaderMaterial({
     side: BackSide,
     uniforms: {
@@ -279,21 +302,32 @@ export function createOutlineMaterial(fade: { value: number } = { value: 1 }): S
       vfxOutlineColor: { value: new Color('#000000') },
       vfxAspect: VFX_UNIFORMS.vfxAspect,
       vfxFade: fade,
+      vfxBurn: burn,
     },
     vertexShader: /* glsl */ `
 uniform float vfxOutlineWidth;
 uniform float vfxAspect;
+varying vec3 vfxLocal;
+#include <skinning_pars_vertex>
 void main() {
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-  vec2 vfxNormal = (projectionMatrix * vec4(normalize(normalMatrix * normal), 0.0)).xy;
+  #include <beginnormal_vertex>
+  #include <skinbase_vertex>
+  #include <skinnormal_vertex>
+  #include <begin_vertex>
+  #include <skinning_vertex>
+  vfxLocal = transformed;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(transformed, 1.0);
+  vec2 vfxNormal = (projectionMatrix * vec4(normalize(normalMatrix * objectNormal), 0.0)).xy;
   vec2 vfxPush = normalize(vfxNormal + vec2(1e-6)) * vec2(1.0 / vfxAspect, 1.0);
   gl_Position.xy += vfxPush * vfxOutlineWidth * 2.0 * gl_Position.w;
 }`,
     fragmentShader: /* glsl */ `
 uniform vec3 vfxOutlineColor;
 uniform float vfxFade;
+${BURN_EDGE}
 ${BAYER_GLSL}
 void main() {
+  if (vfxBurn > 0. && burnEdge() < 0.) discard;
   if (vfxFade < 1.0 && vfxFade <= vfxBayer4(gl_FragCoord.xy)) discard;
   gl_FragColor = vec4(vfxOutlineColor, 1.0);
 }`,
