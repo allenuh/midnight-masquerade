@@ -1,5 +1,7 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
+import { PerspectiveCamera, Vector3 } from 'three';
+import { cameraFor } from '../src/client/camera-config.js';
 import { GAMEPLAY } from '../src/shared/gameplay-config.js';
 import { maskName } from '../src/shared/masks.js';
 import type { HunterView, Position, RoomMessage, ServerMessage } from '../src/shared/protocol.js';
@@ -1007,7 +1009,7 @@ for (const role of ['hunter', 'creature'] as const) {
     expect(atStart, 'the scene compiled its shaders before the round').toBeGreaterThan(0);
 
     await page.waitForFunction(() => (window as unknown as { snapshot: Snapshot }).snapshot.pickups.length > 0);
-    // Space is the flashlight or the sprint, whose ring has its own shader.
+    // Space is the flashlight or the sprint.
     await page.keyboard.down('Space');
     await page.waitForTimeout(400);
     await page.keyboard.up('Space');
@@ -1195,4 +1197,77 @@ test('a wait with no answer gives the title back, and a wrong code never covers 
   network.answer();
   await expect(page.locator('#room-screen')).toBeVisible();
   await expect(wipe).toBeHidden();
+});
+
+test('the mouse leads the player and holds its action, and clicking about never highlights the page', async ({ page }) => {
+  const network = observeGame(page);
+  // Every way a player might select by accident: a double and a triple click, and a drag across the screen.
+  const selectAbout = async () => {
+    const { width, height } = page.viewportSize()!;
+    for (const [x, y] of [[0.5, 0.2], [0.12, 0.12], [0.5, 0.06], [0.88, 0.12], [0.3, 0.5]]) {
+      await page.mouse.click(x * width, y * height, { clickCount: 3 });
+    }
+    await page.mouse.move(5, 5);
+    await page.mouse.down();
+    await page.mouse.move(width - 5, height - 5, { steps: 6 });
+    await page.mouse.up();
+    await page.keyboard.press('Control+A');
+  };
+  const selected = () => page.evaluate(() => getSelection()!.toString().trim());
+
+  await page.goto('/');
+  await expect(page.locator('#transition')).toBeHidden();
+  await selectAbout();
+  expect(await selected(), 'the title screen').toBe('');
+  // The fields still can be.
+  await page.locator('#code').fill('ABCD');
+  await page.locator('#code').dblclick();
+  expect(await page.locator('#code').evaluate((field: HTMLInputElement) => field.selectionEnd! - field.selectionStart!)).toBe(4);
+  // The clicks may have pressed a button on the way: start afresh.
+  await page.goto('/');
+  await expect(page.locator('#transition')).toBeHidden();
+
+  await openMenu(page, '#menu-room-section');
+  await page.getByRole('button', { name: 'Create test lobby' }).click();
+  await closeMenu(page);
+  await page.getByLabel('Debug role').selectOption('creature');
+  await page.getByRole('button', { name: 'Begin the evening' }).click();
+  await expect.poll(() => network.latest()?.roundState, { timeout: 30_000 }).toBe('running');
+  await selectAbout();
+  expect(await selected(), 'the game').toBe('');
+
+  // A point on open floor, and where the camera shows it.
+  const at = () => network.creature().creature;
+  const start = { ...at() };
+  const sign = wallDistance(start, { x: 1, y: 0, z: 0 }, Infinity, TEST_WORLD.wallBoxes) >= wallDistance(start, { x: -1, y: 0, z: 0 }, Infinity, TEST_WORLD.wallBoxes) ? 1 : -1;
+  const target = { x: start.x + sign * 70, y: start.y, z: start.z };
+  const view = cameraFor(TEST_WORLD);
+  const camera = new PerspectiveCamera(view.fieldOfView, view.aspect, view.near, view.far);
+  camera.position.set(view.position.x, view.position.y, view.position.z);
+  camera.lookAt(view.target.x, view.target.y, view.target.z);
+  camera.updateMatrixWorld();
+  const spot = new Vector3(target.x, target.y, target.z).project(camera);
+  const arena = (await page.locator('#arena').boundingBox())!;
+  const cursor = { x: arena.x + ((spot.x + 1) / 2) * arena.width, y: arena.y + ((1 - spot.y) / 2) * arena.height };
+
+  await page.mouse.move(cursor.x, cursor.y);
+  await page.mouse.down();
+  await expect.poll(() => Math.hypot(at().x - target.x, at().z - target.z)).toBeLessThan(6);
+
+  // Both buttons at once, let go one at a time; and no browser menu from the right one.
+  await page.evaluate(() => window.addEventListener('contextmenu', (event) => {
+    (window as unknown as { menu: boolean }).menu = !event.defaultPrevented;
+  }));
+  await page.mouse.down({ button: 'right' });
+  await expect.poll(() => network.creature().sprinting).toBe(true);
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  expect(network.creature().sprinting, 'letting go of the left button leaves the right one held').toBe(true);
+  const still = { ...at() };
+  await page.mouse.move(cursor.x - sign * 200, cursor.y);
+  await page.waitForTimeout(300);
+  expect(at(), 'a cursor nobody holds leads nobody').toEqual(still);
+  await page.mouse.up({ button: 'right' });
+  await expect.poll(() => network.creature().sprinting).toBe(false);
+  expect(await page.evaluate(() => (window as unknown as { menu?: boolean }).menu)).toBe(false);
 });

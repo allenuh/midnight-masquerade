@@ -45,6 +45,15 @@ body {
   height: 100vh;
   height: 100dvh;
   overflow: hidden;
+  /* Clicking about never highlights anything; only the fields can be selected in. */
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+input,
+textarea {
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 button,

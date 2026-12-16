@@ -174,9 +174,14 @@ function start(
   // leave are still on their way and must not put this page back in the room.
   let left = false;
   const input: InputState = { up: false, down: false, left: false, right: false, light: false };
-  // Movement keys also steer the Hunter's facing. Space (or the left mouse button
+  // What the mouse holds over the game, apart from the keys so that letting go of one never lets go of the
+  // other: the left button walks toward the cursor (x and y, in the window), the right one is Space.
+  const mouse = { walk: false, act: false, x: 0, y: 0, moved: false };
+  let inputSentAt = 0;
+  // Movement keys also steer the Hunter's facing. Space (or the right mouse button
   // on the arena) is the held action button: the Hunter's flashlight, the Creature's sprint.
-  const keyBindings: Record<string, keyof InputState> = {
+  type HeldKey = Exclude<keyof InputState, 'target'>;
+  const keyBindings: Record<string, HeldKey> = {
     KeyW: 'up',
     KeyS: 'down',
     KeyA: 'left',
@@ -232,9 +237,15 @@ function start(
   }
 
   function sendInput(): void {
-    if (snapshot?.roundState === 'running') {
-      send({ type: 'input', roundId: snapshot.roundId, ...input });
+    if (snapshot?.roundState !== 'running') return;
+    const message: InputState = { ...input, light: input.light || mouse.act };
+    if (mouse.walk && scene) {
+      const { left, top, width, height } = canvas.getBoundingClientRect();
+      message.target = scene.groundAt(((mouse.x - left) / width) * 2 - 1, 1 - ((mouse.y - top) / height) * 2);
     }
+    mouse.moved = false;
+    inputSentAt = performance.now();
+    send({ type: 'input', roundId: snapshot.roundId, ...message });
   }
 
   function clearInput(): void {
@@ -247,10 +258,11 @@ function start(
 
   function releaseInput(): void {
     clearInput();
+    mouse.walk = mouse.act = false;
     sendInput();
   }
 
-  function setHeld(key: keyof InputState, pressed: boolean): void {
+  function setHeld(key: HeldKey, pressed: boolean): void {
     if (snapshot?.roundState !== 'running' || socket.readyState !== WebSocket.OPEN) return;
     if (input[key] === pressed) return;
     input[key] = pressed;
@@ -538,10 +550,10 @@ function start(
           // An empty flashlight is the one thing a Hunter has to be told in words: the
           // cone simply stops appearing, and only a pickup brings it back.
           statusText.textContent = (own?.battery ?? 0) > 0
-            ? 'Find the Creature. Hold Space or the left mouse button for the flashlight: it drains battery, reveals and damages the Creature, and revives a downed teammate.'
+            ? 'Find the Creature. Move with WASD or hold the left mouse button. Hold Space or the right mouse button for the flashlight: it drains battery, reveals and damages the Creature, and revives a downed teammate.'
             : 'Battery empty. Your flashlight does nothing until you walk over a green battery block.';
         } else {
-          statusText.textContent = 'Touch Hunters to incapacitate them; down all four to win, or outlast the timer. Hold Space or the left mouse button to sprint: faster, but visible. Being lit staggers you, drains HP, and leaves you burning: you cannot incapacitate anyone while burning.';
+          statusText.textContent = 'Touch Hunters to incapacitate them; down all four to win, or outlast the timer. Move with WASD or hold the left mouse button. Hold Space or the right mouse button to sprint: faster, but visible. Being lit staggers you, drains HP, and leaves you burning: you cannot incapacitate anyone while burning.';
         }
         break;
       case 'ended': {
@@ -631,15 +643,34 @@ function start(
 
   window.addEventListener('keydown', (event) => handleKey(event, true));
   window.addEventListener('keyup', (event) => handleKey(event, false));
-  canvas.addEventListener('pointerdown', (event) => {
-    if (event.button !== 0) return;
+
+  // Mouse events rather than pointer events, which report only the first of two buttons going down. A press
+  // counts anywhere over the game but on a button, and lasts until it is let go, wherever that is.
+  function holdMouse(event: MouseEvent, walk: boolean, act: boolean): void {
+    Object.assign(mouse, { x: event.clientX, y: event.clientY, moved: true });
+    if (walk === mouse.walk && act === mouse.act) return;
+    Object.assign(mouse, { walk, act });
+    sendInput();
+  }
+  container.addEventListener('mousedown', (event) => {
+    if ((event.target as Element).closest('button')) return;
     event.preventDefault();
-    setHeld('light', true);
+    // Which also keeps the focus where it was: a debug menu field would go on taking the keys.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    holdMouse(event, mouse.walk || event.button === 0, mouse.act || event.button === 2);
   });
-  window.addEventListener('pointerup', (event) => {
-    if (event.button === 0) setHeld('light', false);
+  // `buttons` is what is down now, so a release the page never heard of is caught by the next move.
+  for (const type of ['mousemove', 'mouseup'] as const) {
+    window.addEventListener(type, (event) => holdMouse(event, mouse.walk && (event.buttons & 1) !== 0, mouse.act && (event.buttons & 2) !== 0));
+  }
+  // The right button belongs to the game while it is on screen, even if let go beside it.
+  window.addEventListener('contextmenu', (event) => {
+    if (!container.hidden && !(event.target instanceof HTMLInputElement) && !(event.target instanceof HTMLTextAreaElement)) event.preventDefault();
   });
-  window.addEventListener('pointercancel', () => setHeld('light', false));
+  // Nor does a press ever pick up an icon and drag it about. (Text cannot be selected: style.css.)
+  window.addEventListener('dragstart', (event) => {
+    if (!(event.target instanceof HTMLInputElement) && !(event.target instanceof HTMLTextAreaElement)) event.preventDefault();
+  });
   window.addEventListener('blur', releaseInput);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) releaseInput();
@@ -743,7 +774,7 @@ function start(
   });
   debugRoom.mount(send, updateUi); // DEBUG-ROOM
 
-  // Held flags are refreshed so the server can stop a stalled client's input.
+  // What is held is refreshed so the server can stop a stalled client's input.
   const inputTimer = window.setInterval(sendInput, 100);
 
   function resizeArena(): void {
@@ -762,6 +793,8 @@ function start(
   let animationFrame = 0;
   let letterbox = '';
   function draw(): void {
+    // A moving cursor is sent on at the server's own pace.
+    if (mouse.walk && mouse.moved && performance.now() - inputSentAt >= 1000 / GAMEPLAY.tickRate) sendInput();
     const sparklePreview = debugMenu.takeSparklePreview(); // DEBUG-MENU
     if (sparklePreview) scene?.previewSparkle(sparklePreview); // DEBUG-MENU
     if (debugMenu.takeExorcismPreview()) scene?.previewExorcism(); // DEBUG-MENU
