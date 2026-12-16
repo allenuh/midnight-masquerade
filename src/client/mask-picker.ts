@@ -7,10 +7,12 @@
 // message that follows is what the picker and the guest list show.
 import type { ColourId, Look } from '../shared/colours.js';
 import { MASK_IDS, maskAnimal, maskName, type MaskId } from '../shared/masks.js';
+import { guestName } from '../shared/names.js';
 import type { RoomMessage } from '../shared/protocol.js';
-import { COLOURS } from './colours.js';
+import { COLOURS, dress } from './colours.js';
 import type { MaskPreview } from './mask-preview.js';
 import { maskStillUrl } from './masks.js';
+import { fitText } from './names.js';
 import { createSeals } from './seals.js';
 import { afterAnimations, ransom, setTiles } from './ui.js';
 
@@ -19,6 +21,9 @@ const element = <T extends HTMLElement = HTMLElement>(selector: string): T => do
 // The name's letter size: the fewer its letters, the bigger they are, so every name fills about the
 // same width of the 350 px column on one line (The Fox the largest, The Snow Owl the smallest).
 const nameSize = (text: string): number => Math.min(40, 250 / text.replace(/ /g, '').length);
+
+// The room for a guest's name in a tile's tag.
+const TAG_WIDTH = 110;
 
 // Each tile's colours: its ground, the drifting pattern's shape and its border, then the same three
 // greyed for a mask another guest wears (still tinted, so the animal's column reads). An animal's
@@ -61,6 +66,8 @@ export function createMaskPicker(preview: MaskPreview, fetchMask: (mask: MaskId)
   let takenBy = new Map<MaskId, number>();
   let colourTakenBy = new Map<ColourId, number>();
   let masks: readonly MaskId[] = [];
+  let colours: readonly ColourId[] = [];
+  let names: readonly string[] = [];
   // The mask and the colour looked at.
   let selected: MaskId = worn;
   let colour: ColourId = mine;
@@ -98,7 +105,7 @@ export function createMaskPicker(preview: MaskPreview, fetchMask: (mask: MaskId)
     draw();
   });
 
-  const guest = (seat: number) => `GUEST ${seat + 1}`;
+  const guest = (seat: number) => guestName(names[seat], seat);
   // Where in its animal's three this mask is, for screen readers (the styles have no names).
   const mark = (mask: MaskId) => `${maskName(mask)}, mask ${Math.floor(MASK_IDS.indexOf(mask) / 5) + 1} of 3`;
 
@@ -109,9 +116,10 @@ export function createMaskPicker(preview: MaskPreview, fetchMask: (mask: MaskId)
       tile.classList.toggle('yours', mask === worn);
       tile.classList.toggle('taken', seat !== undefined);
       tile.setAttribute('aria-pressed', String(mask === selected));
-      tag.textContent = mask === worn ? 'YOURS' : seat !== undefined ? guest(seat) : '';
+      fitText(tag, mask === worn ? 'YOURS' : seat !== undefined ? guest(seat).toUpperCase() : '', 15, TAG_WIDTH);
       tag.hidden = tag.textContent === '';
-      tile.setAttribute('aria-label', `${mark(mask)}${mask === worn ? ', yours' : ''}${seat !== undefined ? `, worn by guest ${seat + 1}` : ''}`);
+      if (seat !== undefined) dress(tag, colours[seat]);
+      tile.setAttribute('aria-label', `${mark(mask)}${mask === worn ? ', yours' : ''}${seat !== undefined ? `, worn by ${guest(seat)}` : ''}`);
     }
     const seat = takenBy.get(selected);
     still.src = maskStillUrl(selected);
@@ -128,8 +136,9 @@ export function createMaskPicker(preview: MaskPreview, fetchMask: (mask: MaskId)
         mask: holder !== undefined ? masks[holder] : id === colour ? selected : yours ? worn : null,
         taken: holder !== undefined,
         chosen: id === colour,
-        tag: yours ? 'YOURS' : holder !== undefined ? guest(holder) : '',
-        label: `${id[0].toUpperCase()}${id.slice(1)}${yours ? ', yours' : holder !== undefined ? `, taken by guest ${holder + 1}` : ''}`,
+        // Another guest's has only their animal's stamp: a name is wider than a seal.
+        tag: yours ? 'YOURS' : '',
+        label: `${id[0].toUpperCase()}${id.slice(1)}${yours ? ', yours' : holder !== undefined ? `, taken by ${guest(holder)}` : ''}`,
       };
     });
     if (name.getAttribute('aria-label') !== maskName(selected)) {
@@ -138,13 +147,13 @@ export function createMaskPicker(preview: MaskPreview, fetchMask: (mask: MaskId)
     }
     const canWear = (selected !== worn || colour !== mine) && seat === undefined;
     wearButton.disabled = !canWear;
-    wearButton.textContent = canWear ? 'Select' : seat !== undefined ? `WORN BY ${guest(seat)}` : 'SELECTED';
+    wearButton.textContent = canWear ? 'Select' : seat !== undefined ? `WORN BY ${guest(seat).toUpperCase()}` : 'SELECTED';
   }
 
   function readRoom(room: RoomMessage): void {
     worn = room.masks[room.seat] ?? worn;
     mine = room.colours[room.seat] ?? mine;
-    masks = room.masks;
+    ({ masks, colours, names } = room);
     // Only real guests hold theirs: a test lobby's dummy gives its mask or colour up to whoever picks it.
     const heldBy = <T>(all: readonly T[]) => new Map(all.slice(0, room.players).flatMap((one, seat) => (seat === room.seat ? [] : [[one, seat] as const])));
     takenBy = heldBy(room.masks);

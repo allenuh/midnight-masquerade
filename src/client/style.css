@@ -627,6 +627,64 @@ button:disabled {
   color: var(--guest-on-cream);
 }
 
+/* The guest's own name: a button, with a pencil after it, that gives way to a text box in the same
+   place. Both are as tall as the name's line, so nothing moves. */
+.name-field {
+  display: flex;
+  flex-shrink: 0;
+  height: 24px;
+}
+
+#edit-name {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 24px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  line-height: 24px;
+}
+
+#edit-name .icon {
+  width: 15px;
+  height: 15px;
+  color: var(--faded);
+  stroke-width: 1.8;
+}
+
+#edit-name:is(:hover, :focus-visible) .icon {
+  color: var(--wine);
+}
+
+#edit-name:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+
+#name-input {
+  width: 164px;
+  height: 24px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  background: none;
+  box-shadow: 0 2px 0 var(--guest-on-cream);
+  line-height: 24px;
+}
+
+#name-input::placeholder {
+  color: inherit;
+  opacity: 0.45;
+}
+
+:is(#edit-name, #name-input)[hidden] {
+  display: none;
+}
+
 .guest-tag {
   white-space: nowrap;
   padding: 3px 7px;
@@ -1221,6 +1279,13 @@ button:disabled {
   overflow: visible;
 }
 
+/* Another guest's name, in their colour. */
+.picker-tile.taken .picker-tag {
+  color: var(--guest-on-ink);
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+
 .seal .picker-tag {
   left: -5px;
   top: -9px;
@@ -1436,7 +1501,8 @@ canvas {
 .team-name {
   font-family: var(--alfa);
   font-size: 14px;
-  line-height: 1;
+  line-height: 14px;
+  white-space: nowrap;
   color: var(--guest-on-ink);
 }
 
@@ -2245,10 +2311,10 @@ canvas {
   font-size: 26px;
 }
 
-/* Each Hunter's flashlight time, by the mask they wore. */
-#gazette-flashlight {
-  display: flex;
-  flex-wrap: wrap;
+/* Who everyone was: the Hunters with their flashlight times, then the Creature. */
+#gazette-guests {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: center;
   gap: 8px 18px;
   margin: 18px 0 0;
@@ -2257,21 +2323,37 @@ canvas {
   color: #4a4036;
 }
 
-#gazette-flashlight dt {
-  width: 100%;
+#gazette-guests dt {
+  grid-column: 1 / -1;
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.16em;
 }
 
-#gazette-flashlight dd {
+#gazette-guests dd + dt {
+  margin-top: 8px;
+}
+
+#gazette-guests dd {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   margin: 0;
   font-family: var(--alfa);
   font-size: 18px;
   color: var(--text);
+}
+
+.gazette-guest {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  line-height: 1;
+}
+
+.gazette-name {
+  white-space: nowrap;
+  color: var(--guest-on-cream);
 }
 
 .gazette-icon {

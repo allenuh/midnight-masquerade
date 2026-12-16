@@ -7,6 +7,7 @@
 import type { ClientMessage, DebugRole } from '../shared/protocol.js';
 import { savedColour } from './colours.js';
 import { savedMask } from './masks.js';
+import { savedName } from './names.js';
 
 const AVAILABLE = import.meta.env.DEV || new URLSearchParams(location.search).get('debug') === '1';
 
@@ -34,7 +35,7 @@ export const debugRoom = {
       // Drop focus so Space goes back to working the action button.
       menuButton.blur();
       debugRoom.active = true;
-      send({ type: 'debugCreate', mask: savedMask(), colour: savedColour() });
+      send({ type: 'debugCreate', mask: savedMask(), colour: savedColour(), name: savedName() });
       refresh();
     });
     // Drop focus so Space goes back to working the action button.

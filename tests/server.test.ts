@@ -29,6 +29,7 @@ type Message = {
   mapId?: string;
   masks?: string[];
   colours?: string[];
+  names?: string[];
   dummies?: number;
   map?: unknown;
   role?: 'hunter' | 'creature';
@@ -44,7 +45,7 @@ type Message = {
   attackCooldown?: number;
   timeRemaining?: number;
   tuning?: Tuning;
-  stats?: { caught: number; revived: number; batteries: number; lit: number; flashlight: Record<string, number> };
+  stats?: { caught: number; revived: number; batteries: number; lit: number; flashlight: Record<string, number>; culprit: { name: string; mask: string; colour: string } };
 };
 
 const idle = { up: false, down: false, left: false, right: false, light: false };
@@ -133,8 +134,8 @@ function assertHunterMessage(message: Message, catchReveal = false) {
 
 const own = (message: Message): HunterView => message.hunters!.find((hunter) => hunter.id === message.self)!;
 
-async function startServer(t: test.TestContext, catalog?: MapCatalog) {
-  const { server, close } = createGameServer(catalog, { log: false });
+async function startServer(t: test.TestContext, catalog?: MapCatalog, log = false) {
+  const { server, close } = createGameServer(catalog, { log });
   const peers: Peer[] = [];
   t.after(async () => {
     await Promise.all(peers.map((peer) => peer.close()));
@@ -187,7 +188,7 @@ test('real sockets run the room flow: codes, joins, private roles, hidden payloa
     return rest;
   };
   // Every guest arrives in the Classic and the colour of their seat: the host the Hare, yellow.
-  assert.deepEqual(roomOf(created), { type: 'room', code: created.code, players: 1, host: true, seat: 0, notice: null, mapId: 'test-arena', masks: ['hare_a'], colours: ['yellow'] });
+  assert.deepEqual(roomOf(created), { type: 'room', code: created.code, players: 1, host: true, seat: 0, notice: null, mapId: 'test-arena', masks: ['hare_a'], colours: ['yellow'], names: [''] });
   // The full map arrived before the room message: the client builds its scene from it.
   const mapMessage = host.messages.find((message) => message.type === 'map');
   assert.ok(mapMessage && typeof mapMessage.map === 'object', 'the room map is sent on create');
@@ -201,8 +202,8 @@ test('real sockets run the room flow: codes, joins, private roles, hidden payloa
   assert.deepEqual(await second.waitFor((message) => message.type === 'error'), { type: 'error', reason: 'not-found' });
   second.send({ type: 'join', code: code.toLowerCase() });
   // `seat` is each member's own place in the join order.
-  assert.deepEqual(roomOf(await second.waitFor((message) => message.type === 'room')), { type: 'room', code, players: 2, host: false, seat: 1, notice: null, mapId: 'test-arena', masks: ['hare_a', 'fox_a'], colours: ['yellow', 'orange'] });
-  assert.deepEqual(roomOf(await host.waitFor((message) => message.type === 'room' && message.players === 2)), { type: 'room', code, players: 2, host: true, seat: 0, notice: null, mapId: 'test-arena', masks: ['hare_a', 'fox_a'], colours: ['yellow', 'orange'] });
+  assert.deepEqual(roomOf(await second.waitFor((message) => message.type === 'room')), { type: 'room', code, players: 2, host: false, seat: 1, notice: null, mapId: 'test-arena', masks: ['hare_a', 'fox_a'], colours: ['yellow', 'orange'], names: ['', ''] });
+  assert.deepEqual(roomOf(await host.waitFor((message) => message.type === 'room' && message.players === 2)), { type: 'room', code, players: 2, host: true, seat: 0, notice: null, mapId: 'test-arena', masks: ['hare_a', 'fox_a'], colours: ['yellow', 'orange'], names: ['', ''] });
 
   // Starting needs a full room: nothing happens with two players.
   const earlyStart = host.messages.length;
@@ -318,7 +319,7 @@ test('real sockets run the room flow: codes, joins, private roles, hidden payloa
   const leftColours = ['yellow', 'orange', 'powder', 'teal', 'pink'].filter((_, seat) => players[seat] !== leaver);
   for (const [seat, peer] of remaining.entries()) {
     const notice = peer.latest()!;
-    assert.deepEqual(roomOf(notice), { type: 'room', code, players: PLAYER_COUNT - 1, host: peer === host, seat, notice: 'disconnected', mapId: 'test-arena', masks: leftMasks, colours: leftColours });
+    assert.deepEqual(roomOf(notice), { type: 'room', code, players: PLAYER_COUNT - 1, host: peer === host, seat, notice: 'disconnected', mapId: 'test-arena', masks: leftMasks, colours: leftColours, names: ['', '', '', ''] });
   }
   await sleep(200);
   for (const peer of remaining) assert.equal(peer.latest()!.type, 'room', 'no snapshots without a round');
@@ -576,7 +577,10 @@ test('the host takes the room back to the lobby once a round has ended, and only
   const ended = await Promise.all(players.map((peer) => peer.waitFor((message) => message.roundState === 'ended', 0, 15_000)));
   for (const message of ended) {
     assert.equal(message.result, 'expired');
-    assert.deepEqual(message.stats, { caught: 0, revived: 0, batteries: 0, lit: 0, flashlight: { H1: 0, H2: 0, H3: 0, H4: 0 } });
+    const { culprit, ...tallies } = message.stats!;
+    assert.deepEqual(tallies, { caught: 0, revived: 0, batteries: 0, lit: 0, flashlight: { H1: 0, H2: 0, H3: 0, H4: 0 } });
+    // The Creature is the guest the Hunters' names leave out.
+    assert.deepEqual([...message.hunters!.map((hunter) => hunter.name), culprit.name].sort(), ['Guest 1', 'Guest 2', 'Guest 3', 'Guest 4', 'Guest 5']);
   }
 
   // A guest cannot end it; the host can.
@@ -724,6 +728,77 @@ test('the masks and colours chosen in the lobby are worn through the round, and 
   host.send({ type: 'look', mask: 'fox_b', colour: 'red' });
   await sleep(300);
   assert.ok(host.messages.slice(before).every((message) => message.type === 'snapshot'), 'no change of look mid-round');
+});
+
+test('guests name themselves in the lobby, the server cleans every name, and the round keeps them', { timeout: 30_000 }, async (t) => {
+  const { connect } = await startServer(t);
+  const host = await connect();
+  host.send({ type: 'create', name: '  Sam<3  ' });
+  const created = await host.waitFor((message) => message.type === 'room');
+  assert.deepEqual(created.names, ['Sam3']);
+  const code = created.code!;
+
+  // No name, or something that is none, is blank. Two guests may have the same.
+  const guests: Peer[] = [];
+  for (const name of [undefined, 42, 'Sam3', 'Lee']) {
+    const guest = await connect();
+    guest.send({ type: 'join', code, ...(name === undefined ? {} : { name }) });
+    await guest.waitFor((message) => message.type === 'room');
+    guests.push(guest);
+  }
+  assert.deepEqual(guests[3].latest()!.names, ['Sam3', '', '', 'Sam3', 'Lee']);
+
+  // Everyone hears a new name, cleaned; an empty one goes back to none.
+  guests[0].send({ type: 'name', name: 'Jos\u00e9 \u0000 the Great' });
+  await Promise.all([host, ...guests].map((peer) => peer.waitFor((message) => message.type === 'room' && message.names?.[1] === 'Jose the Gre')));
+  guests[3].send({ type: 'name', name: '  ' });
+  await host.waitFor((message) => message.type === 'room' && message.names?.[4] === '');
+
+  // Anything else is ignored.
+  const refused = host.messages.length;
+  host.send({ type: 'name' });
+  host.send({ type: 'name', name: 7 });
+  host.send({ type: 'name', name: 'Max', extra: 1 });
+  await sleep(200);
+  assert.equal(host.messages.length, refused);
+
+  // Every Hunter goes by their name, or their seat's. Who the Creature is comes only with the result.
+  const players = [host, ...guests];
+  host.send({ type: 'start' });
+  const running = await Promise.all(players.map((peer) => peer.waitFor((message) => message.roundState === 'running', 0, 10_000)));
+  const wanted = ['Sam3', 'Jose the Gre', 'Guest 3', 'Sam3', 'Guest 5'];
+  const creatureSeat = running.findIndex((message) => message.role === 'creature');
+  for (const message of running) {
+    assert.deepEqual(message.hunters!.map((hunter) => hunter.name), wanted.filter((_, seat) => seat !== creatureSeat));
+    assert.equal('stats' in message, false);
+  }
+
+  const before = host.messages.length;
+  host.send({ type: 'name', name: 'Max' });
+  await sleep(300);
+  assert.ok(host.messages.slice(before).every((message) => message.type === 'snapshot'), 'no change of name mid-round');
+
+  host.send({ type: 'setClock', seconds: 0 });
+  const ended = await Promise.all(players.map((peer) => peer.waitFor((message) => message.roundState === 'ended')));
+  for (const message of ended) assert.equal(message.stats!.culprit.name, wanted[creatureSeat]);
+});
+
+test('the server\'s console never says a name', { timeout: 30_000 }, async (t) => {
+  const lines: string[] = [];
+  t.mock.method(console, 'log', (...parts: unknown[]) => lines.push(parts.join(' ')));
+  const { connect } = await startServer(t, undefined, true);
+  const host = await connect();
+  host.send({ type: 'debugCreate', name: 'Zebedee' });
+  await host.waitFor((message) => message.type === 'room');
+  host.send({ type: 'name', name: 'Zebedee 2' });
+  await host.waitFor((message) => message.type === 'room' && message.names?.[0] === 'Zebedee 2');
+  host.send({ type: 'debugStart', role: 'hunter' });
+  await host.waitFor((message) => message.roundState === 'running', 0, 10_000);
+  host.send({ type: 'setClock', seconds: 0 });
+  await host.waitFor((message) => message.roundState === 'ended');
+  await sleep(50);
+  assert.ok(lines.some((line) => line.startsWith('[round]')), 'the round was logged');
+  assert.ok(lines.every((line) => !line.includes('Zebedee')));
 });
 
 // DEBUG-ROOM

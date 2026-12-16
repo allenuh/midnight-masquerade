@@ -4,6 +4,7 @@ import { GAMEPLAY } from '../shared/gameplay-config.js';
 import type { World } from '../shared/map/world.js';
 import { segmentBlocked } from '../shared/raycast.js';
 import { chooseLook, type Look } from '../shared/colours.js';
+import { guestName } from '../shared/names.js';
 import { DEFAULT_TUNING, defaultTuning, type Tuning } from '../shared/tuning.js';
 import { constrainToWalls, distance3D, sphereInCone, spheresTouchDuringStep } from './spatial.js';
 import type {
@@ -46,6 +47,7 @@ export type Hunter = {
   id: HunterId;
   player: PlayerId;
   look: Look; // the player's mask and colour, fixed for the round
+  name: string; // what the player goes by, fixed for the round
   position: Position;
   facing: number;
   input: InputState;
@@ -54,8 +56,9 @@ export type Hunter = {
   reviveTicks: number;
 };
 
-// `facing` is the last held movement direction, kept while a wall stops the body.
-export type Creature = { player: PlayerId; position: Position; facing: number; input: InputState };
+// `facing` is the last held movement direction, kept while a wall stops the body. `look` and `name` are
+// its player's, told to nobody until the round has ended (roundSummary).
+export type Creature = { player: PlayerId; look: Look; name: string; position: Position; facing: number; input: InputState };
 
 // The single battery on the map: `at` is the spawn point holding it, or null while none
 // is out, in which case `spawnTicks` counts down to the next one.
@@ -220,15 +223,17 @@ export function roleOf(game: Game, player: PlayerId): 'creature' | HunterId | nu
 // Starts a round for exactly PLAYER_COUNT distinct players: one becomes the Creature by
 // private server randomness, the rest become H1..H4 in the given order. Every start,
 // including a restart of a running round, rolls the Creature again. `looks` are the players'
-// lobby choices; anyone without one (a debug dummy) gets a free one as if seated there.
-export function startRound(game: Game, players: readonly PlayerId[], looks: ReadonlyMap<PlayerId, Look> = new Map()): void {
+// lobby choices; anyone without one (a debug dummy) gets a free one as if seated there. Anyone
+// without one of the `names` goes by their seat's.
+export function startRound(
+  game: Game, players: readonly PlayerId[], looks: ReadonlyMap<PlayerId, Look> = new Map(), names: ReadonlyMap<PlayerId, string> = new Map(),
+): void {
   if (players.length !== PLAYER_COUNT || new Set(players).size !== PLAYER_COUNT) {
     throw new Error(`A round needs exactly ${PLAYER_COUNT} distinct players`);
   }
   const creatureIndex = randomInt(PLAYER_COUNT);
   // Rolled fresh on every start, including restarts: no player keeps a spawn between rounds.
   const spawns = chooseSpawns(game.world.creatureSpawns, game.world.hunterSpawns, players.length - 1);
-  game.creature = { player: players[creatureIndex], position: spawns.creature, facing: CREATURE_SPAWN_FACING, input: emptyInput() };
   const worn = [...looks.values()];
   const lookOf = players.map((player, seat) => {
     const chosen = looks.get(player);
@@ -237,11 +242,12 @@ export function startRound(game: Game, players: readonly PlayerId[], looks: Read
     worn.push(look);
     return look;
   });
-  game.hunters = players
-    .map((player, seat) => ({ player, look: lookOf[seat] }))
+  const guests = players.map((player, seat) => ({ player, look: lookOf[seat], name: guestName(names.get(player) ?? '', seat) }));
+  game.creature = { ...guests[creatureIndex], position: spawns.creature, facing: CREATURE_SPAWN_FACING, input: emptyInput() };
+  game.hunters = guests
     .filter((_, index) => index !== creatureIndex)
-    .map(({ player, look }, slot) => ({
-      id: HUNTER_IDS[slot], player, look, position: spawns.hunters[slot], facing: SPAWN_FACING,
+    .map((guest, slot) => ({
+      id: HUNTER_IDS[slot], ...guest, position: spawns.hunters[slot], facing: SPAWN_FACING,
       input: emptyInput(), battery: game.tuning.batteryMax, down: false, reviveTicks: 0,
     }));
   // Every resource is rebuilt here, so nothing leaks from the previous round: HP and the
@@ -637,6 +643,7 @@ const tenths = (ticks: number): number => Math.round(ticks * STEP_SECONDS * 10) 
 // can tell a Hunter where the Creature was while it played.
 export function roundSummary(game: Game): RoundSummary {
   const { stats } = game;
+  const { name, look } = game.creature!;
   return {
     caught: stats.incapacitations,
     revived: stats.revives,
@@ -646,6 +653,7 @@ export function roundSummary(game: Game): RoundSummary {
       H1: tenths(stats.lightTicks.H1), H2: tenths(stats.lightTicks.H2),
       H3: tenths(stats.lightTicks.H3), H4: tenths(stats.lightTicks.H4),
     },
+    culprit: { name, mask: look.mask, colour: look.colour },
   };
 }
 
@@ -658,6 +666,7 @@ export function snapshotFor(game: Game, player: PlayerId): HunterSnapshot | Crea
   // and down / revival state. It carries no proximity band and nothing about the Creature.
   const hunters: HunterView[] = game.hunters.map((hunter) => ({
     id: hunter.id,
+    name: hunter.name,
     mask: hunter.look.mask,
     colour: hunter.look.colour,
     position: copyPosition(hunter.position),

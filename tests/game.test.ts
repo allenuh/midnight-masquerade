@@ -341,7 +341,10 @@ test('Hunter payload contains only permitted data in every round state', () => {
   const ended = creatureView(game);
   assert.deepEqual(Object.keys(ended).sort(), [...CREATURE_PAYLOAD_KEYS, 'stats'].sort());
   assertStatsPayload(ended);
-  assert.deepEqual(ended.stats, { caught: 4, revived: 0, batteries: 0, lit: 0, flashlight: { H1: 0, H2: 0, H3: 0, H4: 0 } });
+  const { name, look } = game.creature!;
+  assert.deepEqual(ended.stats, {
+    caught: 4, revived: 0, batteries: 0, lit: 0, flashlight: { H1: 0, H2: 0, H3: 0, H4: 0 }, culprit: { name, mask: look.mask, colour: look.colour },
+  });
   assert.deepEqual(hunterView(game).stats, ended.stats);
   startRound(game, PLAYERS);
   for (let slot = 0; slot < game.hunters.length; slot++) assertHunterPayload(hunterView(game, slot));

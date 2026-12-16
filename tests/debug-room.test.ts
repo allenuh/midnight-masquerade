@@ -49,16 +49,16 @@ test('a test lobby\'s dummies have free masks and colours in the empty seats, an
   // So does one with a dummy's colour.
   assert.deepEqual(dummyLooks([{ mask: 'hare_a', colour: 'orange' }]).map((look) => look.colour), ['yellow', 'powder', 'teal', 'pink']);
 
+  // Whichever role the host takes, everyone keeps their own look and name. A dummy has its seat's name.
   const host: Look = { mask: 'stag_c', colour: 'purple' };
-  for (let attempt = 0; attempt < 10; attempt++) {
+  const lobby = [host, ...dummyLooks([host])];
+  for (let attempt = 0; attempt < 20; attempt++) {
     const game = createGame(TEST_WORLD);
-    startDebugRound(game, ['p1'], 'p1', 'hunter', new Map([['p1', host]]));
-    const looks = new Map(game.hunters.map((hunter) => [hunter.player, hunter.look]));
-    assert.deepEqual(looks.get('p1'), host);
-    const lobby = [host, ...dummyLooks([host])];
-    for (const [player, look] of looks) {
-      if (player === 'p1') continue;
-      assert.deepEqual(look, lobby[Number(player.split('-').at(-1))], `${player} looks as it did in the lobby`);
+    startDebugRound(game, ['p1'], 'p1', attempt % 2 ? 'hunter' : 'creature', new Map([['p1', host]]), new Map([['p1', 'Sam']]));
+    for (const { player, look, name } of [...game.hunters, game.creature!]) {
+      const seat = player === 'p1' ? 0 : Number(player.split('-').at(-1));
+      assert.deepEqual(look, lobby[seat], `${player} looks as it did in the lobby`);
+      assert.equal(name, seat === 0 ? 'Sam' : `Guest ${seat + 1}`);
     }
   }
 });

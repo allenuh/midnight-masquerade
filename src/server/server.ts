@@ -6,6 +6,7 @@ import { flashlightStage } from '../shared/flashlight.js';
 import { GAMEPLAY } from '../shared/gameplay-config.js';
 import { chooseLook, isColourId, type Look } from '../shared/colours.js';
 import { isMaskId } from '../shared/masks.js';
+import { cleanName } from '../shared/names.js';
 import type { RoomMessage, ServerMessage } from '../shared/protocol.js';
 import {
   PLAYER_COUNT, STEP_SECONDS, abandonRound, createGame, expireInput,
@@ -16,7 +17,8 @@ import { defaultTuning, tuningDifferences, validateTuning, type Tuning } from '.
 import { dummyLooks, isDebugRole, startDebugRound } from './debug-room.js'; // DEBUG-ROOM
 
 // `look` is the mask and colour this client has while in a room (src/shared/colours.ts): each unique in its room.
-type Client = { id: string; socket: WebSocket; lastInput: number; alive: boolean; room: Room | null; look: Look };
+// `name` is what they asked to go by there, '' if nothing (src/shared/names.ts): never logged.
+type Client = { id: string; socket: WebSocket; lastInput: number; alive: boolean; room: Room | null; look: Look; name: string };
 // The host's only authority is starting rounds and choosing the map between them; the
 // simulation never consults it. `map` is the catalogue entry the room's game plays on.
 type Room = {
@@ -86,6 +88,7 @@ export function createGameServer(catalog: MapCatalog = loadMapCatalog(), { log =
         type: 'room', code: room.code, players: room.players.length, host: room.host === player, seat, notice,
         maps: catalog.summaries, mapId: room.map.id, tuning: room.game.tuning,
         masks: looks.map((look) => look.mask), colours: looks.map((look) => look.colour),
+        names: room.players.map((guest) => guest.name),
         dummies: dummies.length, // DEBUG-ROOM
       });
     }
@@ -154,13 +157,15 @@ export function createGameServer(catalog: MapCatalog = loadMapCatalog(), { log =
     return code;
   }
 
-  // How a room's players look now, for the round about to start.
+  // How a room's players look now and what they go by, for the round about to start.
   const roomLooks = (room: Room): Map<string, Look> => new Map(room.players.map((player) => [player.id, player.look]));
+  const roomNames = (room: Room): Map<string, string> => new Map(room.players.map((player) => [player.id, player.name]));
 
-  // `wanted` (here and in joinRoom) is the message itself, whose mask and colour may be anything.
+  // `wanted` (here and in joinRoom) is the message itself, whose mask, colour and name may be anything.
   function createRoom(client: Client, wanted: Record<string, unknown>, debug = false): void { // DEBUG-ROOM: the debug parameter
     const map = catalog.default;
     client.look = chooseLook(wanted, 0, []);
+    client.name = cleanName(wanted.name);
     const room: Room = {
       code: newCode(), host: client, players: [client], game: createGame(map.world, roomTuning()), map, lastStart: -Infinity,
     };
@@ -212,6 +217,7 @@ export function createGameServer(catalog: MapCatalog = loadMapCatalog(), { log =
       return;
     }
     client.look = chooseLook(wanted, room.players.length, room.players.map((player) => player.look));
+    client.name = cleanName(wanted.name);
     room.players.push(client);
     client.room = room;
     logRoom(room, `${client.id} joined`);
@@ -261,9 +267,9 @@ export function createGameServer(catalog: MapCatalog = loadMapCatalog(), { log =
     const keys = Object.keys(fields);
     // Only these fields, besides `type`: a message with any other is ignored.
     const only = (...allowed: string[]): boolean => keys.every((key) => key === 'type' || allowed.includes(key));
-    if (fields.type === 'create' && only('mask', 'colour') && !room) {
+    if (fields.type === 'create' && only('mask', 'colour', 'name') && !room) {
       createRoom(client, fields);
-    } else if (fields.type === 'join' && only('code', 'mask', 'colour') && typeof fields.code === 'string' && !room) {
+    } else if (fields.type === 'join' && only('code', 'mask', 'colour', 'name') && typeof fields.code === 'string' && !room) {
       const code = fields.code.trim().toUpperCase();
       if (ROOM_CODE_PATTERN.test(code)) joinRoom(client, code, fields);
       else send(client, { type: 'error', reason: 'not-found' });
@@ -275,6 +281,11 @@ export function createGameServer(catalog: MapCatalog = loadMapCatalog(), { log =
       // Looks change in the lobby only, and never to a mask or a colour another guest has.
       client.look = { mask: fields.mask, colour: fields.colour };
       broadcastRoom(room);
+    } else if (
+      fields.type === 'name' && keys.length === 2 && typeof fields.name === 'string' && room && room.game.roundState === 'lobby'
+    ) {
+      client.name = cleanName(fields.name);
+      broadcastRoom(room);
     } else if (fields.type === 'selectMap' && keys.length === 2 && typeof fields.id === 'string' && room && room.host === client) {
       selectMap(room, fields.id);
     } else if (fields.type === 'tune' && keys.length === 2 && room && room.host === client) {
@@ -285,7 +296,7 @@ export function createGameServer(catalog: MapCatalog = loadMapCatalog(), { log =
     ) {
       // Starting again during or after a round is the testing reset: new spawns, new roles.
       room.lastStart = now;
-      startRound(room.game, room.players.map((player) => player.id), roomLooks(room));
+      startRound(room.game, room.players.map((player) => player.id), roomLooks(room), roomNames(room));
       broadcastSnapshots(room);
     } else if (fields.type === 'lobby' && keys.length === 1 && room && room.host === client && room.game.roundState === 'ended') {
       // The result screen's "Back to the lobby": the finished round is dropped (roles forgotten)
@@ -297,14 +308,14 @@ export function createGameServer(catalog: MapCatalog = loadMapCatalog(), { log =
     } else if (fields.type === 'leave' && keys.length === 1 && room) {
       leaveRoom(client);
     // DEBUG-ROOM: create a debug room, and start one with any number of players.
-    } else if (fields.type === 'debugCreate' && only('mask', 'colour') && !room) {
+    } else if (fields.type === 'debugCreate' && only('mask', 'colour', 'name') && !room) {
       createRoom(client, fields, true);
     } else if (
       fields.type === 'debugStart' && keys.length === 2 && isDebugRole(fields.role) && room?.debug && room.host === client &&
       now - room.lastStart >= 500
     ) {
       room.lastStart = now;
-      startDebugRound(room.game, room.players.map((player) => player.id), client.id, fields.role, roomLooks(room));
+      startDebugRound(room.game, room.players.map((player) => player.id), client.id, fields.role, roomLooks(room), roomNames(room));
       broadcastSnapshots(room);
     // DEBUG-ROOM end
     // DEBUG-MENU: the host sets the running clock; at 0 the next step ends the round as expired.
@@ -322,7 +333,7 @@ export function createGameServer(catalog: MapCatalog = loadMapCatalog(), { log =
 
   sockets.on('connection', (socket) => {
     socket.on('error', () => socket.terminate());
-    const client: Client = { id: `p${nextClientId++}`, socket, lastInput: performance.now(), alive: true, room: null, look: chooseLook({}, 0, []) };
+    const client: Client = { id: `p${nextClientId++}`, socket, lastInput: performance.now(), alive: true, room: null, look: chooseLook({}, 0, []), name: '' };
     clients.add(client);
     logConnection(client, 'connected');
 

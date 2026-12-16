@@ -32,21 +32,18 @@ export function dummyLooks(worn: readonly Look[]): Look[] {
 // slots, so the swap only changes who controls what.
 export function startDebugRound(
   game: Game, players: readonly PlayerId[], host: PlayerId, role: DebugRole, looks: ReadonlyMap<PlayerId, Look> = new Map(),
+  names: ReadonlyMap<PlayerId, string> = new Map(),
 ): void {
   // The dummies look as the lobby showed them.
   const worn = new Map(looks);
   dummyLooks(players.flatMap((player) => looks.get(player) ?? [])).forEach((look, index) => worn.set(`debug-dummy-${index + 1}`, look));
-  startRound(game, debugRoster(players), worn);
+  startRound(game, debugRoster(players), worn, names);
   const creature = game.creature!;
   const hostIsCreature = creature.player === host;
-  if (role === 'creature' && !hostIsCreature) {
-    const hunter = game.hunters.find((candidate) => candidate.player === host)!;
-    hunter.player = creature.player;
-    creature.player = host;
-  } else if (role === 'hunter' && hostIsCreature) {
-    creature.player = game.hunters[0].player;
-    game.hunters[0].player = host;
-    // The host keeps their own look; the dummy's goes with it to the Creature, unseen.
-    game.hunters[0].look = worn.get(host) ?? game.hunters[0].look;
-  }
+  if (role === 'random' || (role === 'creature') === hostIsCreature) return;
+  const hunter = hostIsCreature ? game.hunters[0] : game.hunters.find((candidate) => candidate.player === host)!;
+  // Each takes their own look and name along.
+  const { player, look, name } = creature;
+  Object.assign(creature, { player: hunter.player, look: hunter.look, name: hunter.name });
+  Object.assign(hunter, { player, look, name });
 }
