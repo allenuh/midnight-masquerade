@@ -12,3 +12,4 @@ export const typedName = (text: string): string => text.normalize('NFD')
 export const cleanName = (value: unknown): string => (typeof value === 'string' ? typedName(value).trimEnd() : '');
 
 export const guestName = (name: string, seat: number): string => name || `Guest ${seat + 1}`;
+export const botName = (index: number): string => `Bot ${index + 1}`;

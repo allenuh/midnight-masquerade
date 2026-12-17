@@ -31,6 +31,7 @@ type Message = {
   colours?: string[];
   names?: string[];
   dummies?: number;
+  bots?: number;
   map?: unknown;
   role?: 'hunter' | 'creature';
   roundId?: number;
@@ -215,9 +216,10 @@ test('real sockets run the room flow: codes, joins, private roles, hidden payloa
     assert.ok(Array.isArray(message.maps) && message.maps.some((map) => map.id === 'test-arena' && map.name === 'Test Arena'));
     // A fresh room plays on the defaults; the tuning flow has its own test below.
     assert.deepEqual(message.tuning, defaultTuning());
-    // Only a test lobby has dummies.
+    // Only a test lobby has dummies, and nobody has added a bot.
     assert.equal(message.dummies, 0);
-    const { maps: _maps, tuning: _tuning, dummies: _dummies, ...rest } = message;
+    assert.equal(message.bots, 0);
+    const { maps: _maps, tuning: _tuning, dummies: _dummies, bots: _bots, ...rest } = message;
     return rest;
   };
   // Every guest arrives in the Classic and the colour of their seat: the host the Hare, yellow.
@@ -826,6 +828,87 @@ test('the server\'s console never says a name', { timeout: 30_000 }, async (t) =
   await sleep(50);
   assert.ok(lines.some((line) => line.startsWith('[round]')), 'the round was logged');
   assert.ok(lines.every((line) => !line.includes('Zebedee')));
+});
+
+test('the host alone adds and takes out bots, in the lobby only, and no more than there are seats', { timeout: 30_000 }, async (t) => {
+  const { connect } = await startServer(t);
+  const host = await connect();
+  host.send({ type: 'create' });
+  const { code } = await host.waitFor((message) => message.type === 'room');
+  const guest = await connect();
+  guest.send({ type: 'join', code });
+  await host.waitFor((message) => message.type === 'room' && message.players === 2);
+
+  const before = host.messages.length;
+  guest.send({ type: 'bots', count: 1 });
+  for (const count of [4, -1, 1.5, '2', null]) host.send({ type: 'bots', count });
+  await sleep(200);
+  assert.equal(host.messages.length, before, 'none of those changes anything');
+
+  host.send({ type: 'bots', count: 3 });
+  const full = await guest.waitFor((message) => message.type === 'room' && message.bots === 3);
+  assert.equal(full.players, 2);
+  // They look like nobody else, and have no name to send: a client calls them Bot 1, 2, 3.
+  assert.equal(new Set(full.masks).size, 5);
+  assert.equal(new Set(full.colours).size, 5);
+  assert.equal(full.names!.length, 2);
+  host.send({ type: 'bots', count: 1 });
+  await guest.waitFor((message) => message.type === 'room' && message.bots === 1);
+
+  host.send({ type: 'start' });
+  await host.waitFor((message) => message.type === 'snapshot');
+  const started = host.messages.length;
+  host.send({ type: 'bots', count: 0 });
+  await sleep(200);
+  assert.ok(host.messages.slice(started).every((message) => message.type === 'snapshot'), 'not during a round');
+});
+
+test('a guest who joins a room filled up with bots takes a bot\'s seat', { timeout: 30_000 }, async (t) => {
+  const { connect } = await startServer(t);
+  const host = await connect();
+  host.send({ type: 'create' });
+  const { code } = await host.waitFor((message) => message.type === 'room');
+  host.send({ type: 'bots', count: 4 });
+  const filled = await host.waitFor((message) => message.type === 'room' && message.bots === 4);
+  // Like a dummy, a bot gives up its mask and colour to a guest who asks for them.
+  const guest = await connect();
+  guest.send({ type: 'join', code, mask: filled.masks![2], colour: filled.colours![2] });
+  const joined = await guest.waitFor((message) => message.type === 'room');
+  assert.deepEqual([joined.players, joined.bots, joined.seat], [2, 3, 1]);
+  assert.deepEqual([joined.masks![1], joined.colours![1]], [filled.masks![2], filled.colours![2]]);
+  assert.equal(new Set(joined.masks).size, 5);
+  assert.equal(new Set(joined.colours).size, 5);
+});
+
+test('one player and bots make a round: the player is the Creature, and the bots move by themselves', { timeout: 30_000 }, async (t) => {
+  const { connect } = await startServer(t);
+  const host = await connect();
+  host.send({ type: 'create' });
+  await host.waitFor((message) => message.type === 'room');
+  host.send({ type: 'bots', count: 2 });
+  const lobby = await host.waitFor((message) => message.type === 'room' && message.bots === 2);
+  host.send({ type: 'start' });
+  const running = await host.waitFor((message) => message.roundState === 'running', 0, 10_000);
+  assert.equal(running.role, 'creature');
+  assert.equal(running.hunters!.length, 2);
+  // They go by their seats, and wear what the lobby showed.
+  assert.deepEqual(running.hunters!.map((hunter) => [hunter.name, hunter.mask, hunter.colour]),
+    [['Bot 1', lobby.masks![1], lobby.colours![1]], ['Bot 2', lobby.masks![2], lobby.colours![2]]]);
+  await host.waitFor((message) => message.type === 'snapshot' && message.hunters!.every((hunter, index) =>
+    Math.hypot(hunter.position.x - running.hunters![index].position.x, hunter.position.z - running.hunters![index].position.z) > 20));
+});
+
+// DEBUG-ROOM
+test('a test lobby takes no bots: dummies sit in its seats', { timeout: 30_000 }, async (t) => {
+  const { connect } = await startServer(t);
+  const host = await connect();
+  host.send({ type: 'debugCreate' });
+  const created = await host.waitFor((message) => message.type === 'room');
+  const before = host.messages.length;
+  host.send({ type: 'bots', count: 1 });
+  await sleep(200);
+  assert.equal(created.bots, 0);
+  assert.equal(host.messages.length, before);
 });
 
 // DEBUG-ROOM

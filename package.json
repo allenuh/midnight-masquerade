@@ -15,6 +15,7 @@
     "build:map-editor": "vite build --config tools/map-editor/vite.config.ts",
     "typecheck": "tsc --noEmit",
     "build": "npm run typecheck && vite build && tsc -p tsconfig.server.json",
+    "bots:sim": "tsx tools/bot-sim.ts",
     "test": "tsx --test tests/*.test.ts",
     "test:browser": "playwright test"
   },

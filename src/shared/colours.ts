@@ -32,3 +32,12 @@ export function chooseLook(wanted: { mask?: unknown; colour?: unknown }, seat: n
     colour: chooseColour(wanted.colour, seat, new Set(others.map((look) => look.colour))),
   };
 }
+
+// The looks of `count` players nobody chose for (bots, and a test lobby's dummies) in the seats after the
+// guests wearing `worn`: each the mask and colour a guest asking for none would get there. Worked out again
+// whenever the room changes, so a guest may take one of these and its wearer moves on to another.
+export function spareLooks(worn: readonly Look[], count: number): Look[] {
+  const looks = [...worn];
+  for (let seat = worn.length; seat < worn.length + count; seat++) looks.push(chooseLook({}, seat, looks));
+  return looks.slice(worn.length);
+}

@@ -226,14 +226,18 @@ export function roleOf(game: Game, player: PlayerId): 'creature' | HunterId | nu
 // private server randomness, the rest become H1, H2, ... in the given order. Every start,
 // including a restart of a running round, rolls the Creature again. `looks` are the players'
 // lobby choices; anyone without one (a debug dummy) gets a free one as if seated there. Anyone
-// without one of the `names` goes by their seat's.
+// without one of the `names` goes by their seat's. `bots` are the players the server plays (bots/): they
+// are only ever Hunters, so a party needs someone who is not one.
 export function startRound(
   game: Game, players: readonly PlayerId[], looks: ReadonlyMap<PlayerId, Look> = new Map(), names: ReadonlyMap<PlayerId, string> = new Map(),
+  bots: ReadonlySet<PlayerId> = new Set(),
 ): void {
   if (players.length < MIN_PLAYERS || players.length > PLAYER_COUNT || new Set(players).size !== players.length) {
     throw new Error(`A round needs ${MIN_PLAYERS} to ${PLAYER_COUNT} distinct players`);
   }
-  const creatureIndex = randomInt(players.length);
+  const candidates = players.filter((player) => !bots.has(player));
+  if (candidates.length === 0) throw new Error('A round needs someone to be the Creature: bots are only ever Hunters');
+  const creatureIndex = players.indexOf(candidates[randomInt(candidates.length)]);
   // Rolled fresh on every start, including restarts: no player keeps a spawn between rounds.
   const spawns = chooseSpawns(game.world.creatureSpawns, game.world.hunterSpawns, players.length - 1);
   const worn = [...looks.values()];

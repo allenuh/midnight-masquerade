@@ -17,7 +17,7 @@ test('menu music only changes on screen entry, guest sounds only follow membersh
     mix: { play: id => effects.push(id) },
     showMusic: screen => tracks.push(screen),
   });
-  const lobby = { code: 'ABCD', mapId: 'ballroom', players: 3 } as RoomMessage;
+  const lobby = { code: 'ABCD', mapId: 'ballroom', players: 3, bots: 0 } as RoomMessage;
   update(null, null);
   update(lobby, null);
   update({ ...lobby, names: ['Guest', 'Host', 'Nocturne'] }, null);
@@ -33,6 +33,18 @@ test('menu music only changes on screen entry, guest sounds only follow membersh
   assert.deepEqual(effects, ['doors/enter', 'guests/join', 'guests/full', 'guests/leave',
     'paper/map', 'doors/begin', 'doors/enter', 'doors/return']);
   for (const track of ['a', 'b', 'c'] as const) assert.notEqual(chooseTrack(track), track);
+});
+
+test('a bot sounds like a guest as it comes and goes, and a guest who takes its seat still arrives', () => {
+  const effects: Clip[] = [];
+  const update = createMenuSounds({ mix: { play: id => effects.push(id) }, showMusic: () => {} });
+  const lobby = { code: 'ABCD', mapId: 'ballroom', players: 1, bots: 0 } as RoomMessage;
+  update(lobby, null);
+  update({ ...lobby, bots: 3 }, null);
+  update({ ...lobby, bots: 2 }, null);
+  update({ ...lobby, bots: 4 }, null);
+  update({ ...lobby, players: 2, bots: 3 }, null);
+  assert.deepEqual(effects, ['doors/enter', 'guests/join', 'guests/leave', 'guests/full', 'guests/full']);
 });
 
 function setup() {

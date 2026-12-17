@@ -20,15 +20,17 @@ export function createMenuSounds({ mix, showMusic }: MenuAudio) {
     if (id !== null) {
       if (id !== round) mix.play('doors/begin', .42);
     } else if (next && room && screen === 'lobby' && next.code === room.code) {
-      if (next.players > room.players) {
-        mix.play(next.players === capacity ? 'guests/full' : 'guests/join', .87);
-      } else if (next.players < room.players) {
+      // A guest who takes a bot's seat has still arrived.
+      const change = next.players - room.players || next.bots - room.bots;
+      if (change > 0) {
+        mix.play(next.players + next.bots === capacity ? 'guests/full' : 'guests/join', .87);
+      } else if (change < 0) {
         mix.play('guests/leave', .75);
       }
       if (room.mapId !== next.mapId) mix.play('paper/map', .68);
     } else if (next) {
       mix.play('doors/enter', .64);
-      if (!room && next.players === capacity) mix.play('guests/full', .78, 0, .54);
+      if (!room && next.players + next.bots === capacity) mix.play('guests/full', .78, 0, .54);
     } else if (screen === 'lobby') {
       mix.play('doors/return', .6);
     }

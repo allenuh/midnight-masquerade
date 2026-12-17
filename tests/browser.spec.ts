@@ -206,10 +206,10 @@ function farCorner(others: Position[]): Position {
     Math.min(...others.map((other) => distance(corner, other))) > Math.min(...others.map((other) => distance(best, other))) ? corner : best);
 }
 
-async function openPlayers(browser: Browser) {
+async function openPlayers(browser: Browser, count = PLAYER_COUNT) {
   const players: Player[] = [];
   const pageErrors: string[] = [];
-  for (let index = 0; index < PLAYER_COUNT; index++) {
+  for (let index = 0; index < count; index++) {
     // Separate pages model real players without sharing page state.
     const page = await browser.newPage();
     page.on('pageerror', (error) => pageErrors.push(error.message));
@@ -357,7 +357,7 @@ test('five players fill a room, receive private roles, move, see only permitted 
     await expect(host.page.locator('#players')).toHaveText(`1 / ${PLAYER_COUNT}`);
     await expect(host.page.locator('#waiting')).toBeHidden();
     // Each guest arrives in their seat's Classic: the host the Hare.
-    await expect(host.page.locator('#guest-list li')).toHaveText(['Guest 1HOST (YOU)The HareCHANGE LOOK', 'WAITING', 'WAITING', 'WAITING', 'WAITING']);
+    await expect(host.page.locator('#guest-list li')).toHaveText(['Guest 1HOST (YOU)The HareCHANGE LOOK', 'ADD BOT', 'ADD BOT', 'ADD BOT', 'ADD BOT']);
     await expect(host.page.locator('#start')).toBeVisible();
     await expect(host.page.locator('#start')).toBeDisabled();
     await expect(host.page.locator('#arena-container')).toBeHidden();
@@ -1143,6 +1143,49 @@ async function holdAnswers(page: Page) {
     drop: () => drop(),
   };
 }
+
+test('the host fills the seats with bots, a guest takes one\'s place, and the bots play the round', async ({ browser }, testInfo) => {
+  const { players, pageErrors, close } = await openPlayers(browser, 2);
+  const [host, guest] = players;
+  const rows = (player: Player) => player.page.locator('#guest-list li');
+  try {
+    const code = await createRoom(host);
+    await host.page.getByRole('button', { name: 'ADD BOT' }).first().click();
+    await expect(rows(host).nth(1)).toHaveText('Bot 1BOTThe FoxREMOVE');
+    await expect(host.page.locator('#start')).toBeEnabled();
+    // By keyboard the focus moves on to the next empty seat, so Enter goes on filling them.
+    for (let bots = 2; bots <= 4; bots++) {
+      await host.page.keyboard.press('Enter');
+      await expect(host.page.locator('#players')).toHaveText(`${bots + 1} / ${PLAYER_COUNT}`);
+    }
+    await testInfo.attach('lobby', { body: await host.page.screenshot(), contentType: 'image/png' });
+
+    // A full house still lets a guest in. Only the host can change the bots.
+    await guest.page.goto(`/?room=${code}`);
+    await expect(rows(guest)).toHaveText(['Guest 1The HareHOST', 'Guest 2(YOU)The FoxCHANGE LOOK', 'Bot 1BOTThe Snow Owl', 'Bot 2BOTThe Stag', 'Bot 3BOTThe Lamb']);
+    await testInfo.attach('guest lobby', { body: await guest.page.screenshot(), contentType: 'image/png' });
+    await host.page.getByRole('button', { name: 'REMOVE' }).first().click();
+    await expect(rows(guest).nth(4)).toHaveText('WAITING');
+    await expect(rows(host).nth(4)).toHaveText('ADD BOT');
+
+    await host.page.locator('#start').click();
+    for (const player of players) await expect.poll(() => player.network.latest()?.roundState, { timeout: 20_000 }).toBe('running');
+    const roles = players.map((player) => player.network.latest()!.role);
+    expect([...roles].sort()).toEqual(['creature', 'hunter']);
+    const start = host.network.latest()!.hunters;
+    const bots = start.flatMap((hunter, index) => (/^Bot /.test(hunter.name) ? [index] : []));
+    expect(bots.map((index) => start[index].name)).toEqual(['Bot 1', 'Bot 2']);
+    await expect(host.page.getByText('Bot 2', { exact: true }).first()).toBeVisible();
+    // Nobody touches a key, and the bots set off.
+    await expect.poll(() => bots.every((index) => {
+      const { position } = host.network.latest()!.hunters[index];
+      return Math.hypot(position.x - start[index].position.x, position.z - start[index].position.z) > 30;
+    })).toBe(true);
+    expect(pageErrors).toEqual([]);
+  } finally {
+    await close();
+  }
+});
 
 test('hosting wipes on the click and waits under cover for the room', async ({ page }) => {
   const network = await holdAnswers(page);

@@ -426,6 +426,8 @@ function start(
     shownSnapshot = snapshot;
     const connected = socket.readyState === WebSocket.OPEN;
     const inRound = snapshot !== null;
+    // Guests and bots: both play, so both count.
+    const seated = room ? room.players + room.bots : 0;
     // During a round (the reveal, the play and the result) the page is only the game, filling
     // the window; the host's start and the round's numbers are in the debug menu.
     document.body.classList.toggle('in-round', inRound);
@@ -444,13 +446,16 @@ function start(
       // This guest's own name is left out: the name field shows it, below. A new one must not redraw the
       // list, as leaving the field by clicking Change look sends it, and would replace the button mid-click.
       const others = room.names.filter((_, seat) => seat !== room!.seat);
-      const guests = `${room.players}:${room.dummies}:${room.seat}:${room.masks.join()}:${room.colours.join()}:${others.join()}`;
+      const guests = `${room.players}:${room.bots}:${room.dummies}:${room.seat}:${room.masks.join()}:${room.colours.join()}:${others.join()}`;
       if (guestList.dataset.guests !== guests) {
         // Redrawing replaces the row with the focused button: put focus back on the new one.
         const focused = guestList.contains(document.activeElement) ? document.activeElement!.id : '';
         guestList.dataset.guests = guests;
-        renderGuests(guestList, room, PLAYER_COUNT, nameField, () => room && maskPicker.show(room));
-        if (focused) element(`#${focused}`).focus();
+        renderGuests(guestList, room, PLAYER_COUNT, nameField, () => room && maskPicker.show(room), (count) => send({ type: 'bots', count }));
+        // A bot button goes once it has done its work: the next of its kind takes the focus, or any.
+        if (focused) (guestList.querySelector<HTMLElement>(`#${focused}`)
+          ?? guestList.querySelector<HTMLElement>(`[id^="${focused.replace(/\d+$/, '')}"]`)
+          ?? guestList.querySelector<HTMLElement>('.bot-button'))?.focus();
       }
       nameField.show(room.names[room.seat], room.seat);
       // The masks the round will need, fetched while the guests gather.
@@ -460,13 +465,13 @@ function start(
     playersText.hidden = waitingText.hidden = room === null || inRound;
     if (room && !inRound) {
       // The count and the empty rows say who is still to come; the guests who cannot start wait.
-      playersText.textContent = `${room.players} / ${PLAYER_COUNT}`;
-      waitingText.textContent = room.players >= MIN_PLAYERS && !room.host ? 'WAITING FOR THE HOST' : '';
+      playersText.textContent = `${seated} / ${PLAYER_COUNT}`;
+      waitingText.textContent = seated >= MIN_PLAYERS && !room.host ? 'WAITING FOR THE HOST' : '';
       // DEBUG-ROOM
       if (debugRoom.active) waitingText.textContent = 'TEST LOBBY';
     }
     startButton.hidden = !room?.host;
-    startButton.disabled = !connected || !room || (room.players < MIN_PLAYERS && !debugRoom.active); // DEBUG-ROOM: the debugRoom check
+    startButton.disabled = !connected || !room || (seated < MIN_PLAYERS && !debugRoom.active); // DEBUG-ROOM: the debugRoom check
     debugRoom.update(createButton.disabled, startButton.hidden, room !== null); // DEBUG-ROOM
     startButton.textContent = !snapshot ? 'Begin the evening' : snapshot.roundState === 'ended' ? 'Play again' : 'Restart match';
 
@@ -505,7 +510,7 @@ function start(
         : !room
           ? (menuNotice ?? '')
           : room.notice === 'disconnected'
-            ? `A player disconnected, so the round was ended.${room.players < MIN_PLAYERS ? ' Waiting for players…' : ''}`
+            ? `A player disconnected, so the round was ended.${seated < MIN_PLAYERS ? ' Waiting for players…' : ''}`
             : '';
     }
     if (!snapshot) return;

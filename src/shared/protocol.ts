@@ -35,6 +35,9 @@ export type ClientMessage =
   | { type: 'name'; name: string }
   // Host only: starts a round (or restarts the current one) once enough players are in the room.
   | { type: 'start' }
+  // Host only, and only in the lobby: how many bots (src/server/bots/) sit after the guests. No more
+  // than there are free seats.
+  | { type: 'bots'; count: number }
   // Host only, and only between rounds: switch the room to another catalogued map.
   | { type: 'selectMap'; id: string }
   // Host only, and only between rounds: replace the room's gameplay tuning (every value,
@@ -99,7 +102,10 @@ export type RoomMessage = {
   // The room's gameplay values, the same for everyone in it: the defaults unless the host
   // changed them. Public room data, so every client draws cones and stages to match.
   tuning: Tuning;
-  // Each guest's mask, and each guest's colour, by seat. No two are the same.
+  // Bots in the seats after the `players` real ones: they play Hunters, and give up a seat to a guest
+  // who joins a full room. Always 0 in a test lobby.
+  bots: number;
+  // Each guest's mask, and each guest's colour, by seat, the bots' after them. No two are the same.
   masks: MaskId[];
   colours: ColourId[];
   // Each real guest's name by seat, '' for one who gave none. Two may be the same.

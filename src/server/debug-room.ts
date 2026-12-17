@@ -5,7 +5,7 @@
 // unchanged); only the host's role is chosen instead of rolled. To remove: delete this file,
 // src/client/debug-room.ts and tests/debug-room.test.ts, then every line marked DEBUG-ROOM.
 import type { DebugRole } from '../shared/protocol.js';
-import { chooseLook, type Look } from '../shared/colours.js';
+import { spareLooks, type Look } from '../shared/colours.js';
 import { PLAYER_COUNT, startRound, type Game, type PlayerId } from './game.js';
 
 export const DEBUG_ROLES: readonly DebugRole[] = ['hunter', 'creature', 'random'];
@@ -18,14 +18,8 @@ export function debugRoster(players: readonly PlayerId[]): PlayerId[] {
   return roster;
 }
 
-// The looks of the dummies in the seats after the real players (`worn`, by seat): each the mask and
-// colour a guest asking for none would get there. Recomputed whenever the room changes, so a guest may
-// take a dummy's and the dummy gets another.
-export function dummyLooks(worn: readonly Look[]): Look[] {
-  const looks = [...worn];
-  for (let seat = worn.length; seat < PLAYER_COUNT; seat++) looks.push(chooseLook({}, seat, looks));
-  return looks.slice(worn.length);
-}
+// The looks of the dummies in the seats after the real players (`worn`, by seat).
+export const dummyLooks = (worn: readonly Look[]): Look[] => spareLooks(worn, PLAYER_COUNT - worn.length);
 
 // Starts a round for whoever is in the room plus dummies, then swaps the host into `role`: with
 // the Creature for 'creature', with the first Hunter slot for 'hunter'. Positions stay with the
