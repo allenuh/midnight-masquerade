@@ -1,0 +1,25 @@
+# Render Blueprint: the public game at https://play.allenliu.ca. See DEPLOYMENT.md.
+# Schema: https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: midnight-masquerade
+    runtime: node
+    plan: free
+    # Nearest to Toronto. Render cannot change this after the service is created.
+    region: ohio
+    # Rooms live in this one process's memory: a second instance would not see them.
+    numInstances: 1
+    branch: main
+    autoDeployTrigger: commit
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    # The page itself: 200 only when the built client is in place and the server is answering.
+    healthCheckPath: /
+    domains:
+      - play.allenliu.ca
+    envVars:
+      # PORT is left out on purpose: Render provides it.
+      - key: HOST
+        value: 0.0.0.0
+      - key: NODE_VERSION
+        value: "24"
