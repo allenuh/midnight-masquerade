@@ -149,6 +149,7 @@ export const FEAR_TIMING = {
 // travelled (in cycles, kept by the animator so a change of speed never makes them jump).
 // `active` is false once everything has faded out, so the pass can be skipped.
 export type FearFrame = {
+  heartbeat: 'lub' | 'dub' | null; heartStrength: number;
   radius: number; softness: number; darkness: number; desaturation: number; tendrils: number;
   aberration: number; tvStatic: number; pulse: number; stinger: number; flicker: number;
   lines: number; linesSettled: number; lineEmerge: number;
@@ -181,7 +182,11 @@ export function createFear() {
     lastStage = input.stage;
     stinger *= Math.exp(-deltaSeconds / STINGER_SECONDS);
 
-    beat = (beat + (deltaSeconds * levels.heartRate) / 60) % 1;
+    // Report crossings on this same eased clock so the audio cannot drift from the vignette.
+    const nextBeat = beat + (deltaSeconds * levels.heartRate) / 60;
+    const crosses = (mark: number) => beat < mark ? nextBeat >= mark : nextBeat >= mark + 1;
+    const heartbeat = !input.stage ? null : crosses(LUB) ? 'lub' : crosses(DUB) ? 'dub' : null;
+    beat = nextBeat % 1;
     linePhase = (linePhase + deltaSeconds * levels.lineSpeed) % 1;
     const lineTarget = Math.round(target.lines);
     if (lineTarget !== linesTo) {
@@ -212,7 +217,7 @@ export function createFear() {
       lineEmerge: linesTo >= linesFrom ? lineGrow : 1 - lineGrow,
       lineLength: levels.lineLength, lineWidth: levels.lineWidth,
       lineWave: levels.lineWave, lineWaves: levels.lineWaves, linePhase,
-      pulse: heart + stinger, stinger,
+      pulse: heart + stinger, stinger, heartbeat, heartStrength: levels.heartStrength,
       flicker: levels.flicker > 0.01 ? flicker : 1,
       active: levels.darkness > 0.002 || stinger > 0.002,
     };

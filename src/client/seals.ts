@@ -14,16 +14,17 @@ const PUDDLES = [
   'M94.1 37.3Q97.0 46.8 92.4 61.3Q87.8 75.8 80.1 84.0Q72.4 92.3 56.5 93.6Q40.6 95.0 30.8 89.2Q21.0 83.3 14.7 75.2Q8.3 67.0 8.6 52.1Q8.9 37.1 16.0 26.1Q23.2 15.0 32.4 11.5Q41.6 8.0 57.8 8.5Q74.0 9.1 82.6 18.5Q91.1 27.9 94.1 37.3Z',
 ];
 const TURNS = [0, 70, 200, 130, 300, 30, 250, 160];
-const PLAIN_STAMP = '<path class="seal-plain" fill-rule="evenodd" transform="translate(18 20) scale(2)" d="M6.5 13.5Q10 10.5 16 12.6 22 10.5 25.5 13.5 25.8 19.4 20.6 19.9 17.6 20 16 17.4 14.4 20 11.4 19.9 6.2 19.4 6.5 13.5ZM9.5 15.4a2.3 1.5 0 1 0 4.6 0a2.3 1.5 0 1 0 -4.6 0ZM17.9 15.4a2.3 1.5 0 1 0 4.6 0a2.3 1.5 0 1 0 -4.6 0Z"/>';
+export const PLAIN_STAMP = '<path class="seal-plain" fill-rule="evenodd" transform="translate(18 20) scale(2)" d="M6.5 13.5Q10 10.5 16 12.6 22 10.5 25.5 13.5 25.8 19.4 20.6 19.9 17.6 20 16 17.4 14.4 20 11.4 19.9 6.2 19.4 6.5 13.5ZM9.5 15.4a2.3 1.5 0 1 0 4.6 0a2.3 1.5 0 1 0 -4.6 0ZM17.9 15.4a2.3 1.5 0 1 0 4.6 0a2.3 1.5 0 1 0 -4.6 0Z"/>';
 
-function art(index: number): string {
+// A seal pressed with `stamp`, also the sound control's (volume.ts).
+export function sealArt(index: number, stamp = ''): string {
   const puddle = `<path d="${PUDDLES[index % PUDDLES.length]}" transform="rotate(${TURNS[index % TURNS.length]} 50 50)"/>`;
   return '<svg viewBox="0 0 100 100" aria-hidden="true">'
     + `<g class="seal-ring" transform="translate(-9 -9) scale(1.18)">${puddle}</g><g class="seal-gap" transform="translate(-5 -5) scale(1.1)">${puddle}</g>`
     + `<g class="seal-edge">${puddle}</g><g class="seal-wax" transform="translate(3.6 1.6) scale(0.93)">${puddle}</g>`
     + '<path class="seal-shine" d="M17 41A35.5 35.5 0 0 1 41 15.5"/>'
     + '<circle class="seal-edge" cx="50" cy="50" r="32.5"/><circle class="seal-light" cx="50" cy="52" r="31"/><circle class="seal-wax" cx="50" cy="51" r="30.5"/>'
-    + '<g class="seal-stamp"></g></svg>';
+    + `<g class="seal-stamp">${stamp}</g></svg>`;
 }
 
 // How a seal stands: the mask of the guest whose it is or would be, if any; whether another guest has
@@ -37,7 +38,7 @@ export function createSeals(row: HTMLElement, onPick: (colour: ColourId) => void
     const button = document.createElement('button');
     button.type = 'button';
     button.dataset.colour = colour;
-    button.innerHTML = art(index);
+    button.innerHTML = sealArt(index);
     button.addEventListener('click', () => onPick(colour));
     const tag = document.createElement('span');
     tag.className = 'picker-tag';

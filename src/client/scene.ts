@@ -844,7 +844,7 @@ export function createScene(
   // `tuning` is the room's: the fan's length and width follow the values the server plays by.
   // `fearPreview` (the debug menu's fear preview) replaces a Hunter's band and dread. `firePreview`
   // (the debug menu's too) sets a Creature this client can already see burning, on this screen only.
-  function render(snapshot: Snapshot | null, tuning: Tuning, fearPreview: number | null = null, firePreview = false): void {
+  function render(snapshot: Snapshot | null, tuning: Tuning, fearPreview: number | null = null, firePreview = false) {
     // The look values (NIGHT, CHARACTERS, BATTERY_LOOK, VIEW and vfx.ts's) may have been edited
     // in the debug menu since the last frame.
     syncNight();
@@ -1128,6 +1128,7 @@ export function createScene(
     fire.update(seconds, deltaSeconds, burning, creature ? fireFloor : null, CREATURE_HEIGHT, exorcism?.fire);
     updateFireLight(seconds, deltaSeconds, burning, exorcism?.fire.light ?? 1);
     post.render();
+    return fearFrame;
   }
 
   function resize(width: number, height: number): void {

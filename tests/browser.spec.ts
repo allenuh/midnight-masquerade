@@ -2,6 +2,7 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 import { PerspectiveCamera, Vector3 } from 'three';
 import { cameraFor } from '../src/client/camera-config.js';
+import { clips } from '../src/client/sound-bank.js';
 import { GAMEPLAY } from '../src/shared/gameplay-config.js';
 import { maskName } from '../src/shared/masks.js';
 import type { HunterView, Position, RoomMessage, ServerMessage } from '../src/shared/protocol.js';
@@ -1198,6 +1199,126 @@ test('a wait with no answer gives the title back, and a wrong code never covers 
   await expect(page.locator('#room-screen')).toBeVisible();
   await expect(wipe).toBeHidden();
 });
+
+// Observe the real Web Audio scheduler without changing the game's output graph.
+async function observeAudio(page: Page) {
+  await page.addInitScript(() => {
+    const started: number[] = [];
+    const songs = new Set<AudioBufferSourceNode>();
+    Object.assign(window, { started, songs });
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (when, offset, duration) {
+      start.call(this, when, offset, duration);
+      if (this.loop && this.buffer && this.buffer.duration < 40) {
+        songs.add(this);
+        this.addEventListener('ended', () => songs.delete(this));
+      } else if (this.context.state === 'running' && this.buffer && offset !== undefined) {
+        const from = Math.round(this.buffer.sampleRate * offset);
+        const samples = this.buffer.getChannelData(0).subarray(from, from + this.buffer.sampleRate / 2);
+        if (samples.some(x => Math.abs(x) > .0001)) started.push(offset);
+      }
+    };
+  });
+  return {
+    count: (clip: keyof typeof clips) => page.evaluate(offset =>
+      (window as unknown as { started: number[] }).started.filter(t => t === offset).length, clips[clip][0]),
+    music: () => page.evaluate(() => [...(window as unknown as { songs: Set<AudioBufferSourceNode> }).songs]
+      .filter(song => song.context.state === 'running').length),
+  };
+}
+
+test('menu audio changes songs on entry and preserves the lobby track through edits', async ({ page }) => {
+  const { count, music } = await observeAudio(page);
+  const songs: string[] = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (request.resourceType() === 'fetch' && /\/(title|lobby)-[abc].*\.ogg$/.test(url.pathname)) songs.push(url.pathname);
+  });
+  await page.goto('/');
+  await expect(page.locator('#transition')).toBeHidden();
+  await page.locator('#code').click();
+  await expect.poll(music).toBe(1);
+  await page.keyboard.type('ZZZZ');
+  await page.locator('#join').click();
+  await expect.poll(() => count('invite/error')).toBe(1);
+  expect(await count('invite/type')).toBeGreaterThan(0);
+  await page.locator('#audio-toggle').click();
+  const volume = page.locator('#music-volume');
+  await expect(volume).toHaveValue('50');
+  await volume.press('ArrowLeft');
+  await expect(volume).toHaveValue('49');
+  // Silenced and brought back, it is where it was.
+  await page.getByRole('button', { name: 'Mute music' }).click();
+  await expect(volume).toHaveValue('0');
+  await page.getByRole('button', { name: 'Mute music' }).click();
+  await expect(volume).toHaveValue('49');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#audio-panel')).toBeHidden();
+  await page.locator('#create').click();
+  await expect(page.locator('#room-screen')).toBeVisible();
+  await expect.poll(() => count('doors/enter')).toBe(1);
+  await page.locator('#edit-name').click();
+  await page.locator('#name-input').fill('Nocturne');
+  await page.keyboard.press('Enter');
+  await page.locator('#change-look').click();
+  await page.locator('.picker-tile:not(.chosen):not(.taken)').first().click();
+  await page.locator('#picker-seals button:enabled[aria-pressed=false]').first().click();
+  await page.locator('#picker-wear').click();
+  await page.keyboard.press('Escape');
+  for (const id of ['paper/name', 'wardrobe/open', 'wardrobe/mask', 'wardrobe/colour', 'wardrobe/wear'] as const) {
+    expect(await count(id), id).toBe(1);
+  }
+  await expect.poll(music).toBe(1);
+  expect(songs).toHaveLength(2);
+  await page.locator('#leave-room').click();
+  await expect(page.locator('#title-screen')).toBeVisible();
+  await expect.poll(() => count('doors/return')).toBe(1);
+  await expect.poll(() => songs.length).toBe(3);
+  expect(songs[0]).toContain('/title-');
+  expect(songs[1]).toContain('/lobby-');
+  expect(songs[2]).toContain('/title-');
+  expect(songs[2]).not.toEqual(songs[0]);
+  await expect.poll(music).toBe(1);
+  expect(await count('button/press')).toBeGreaterThan(0);
+  expect(await count('button/back')).toBeGreaterThan(0);
+});
+
+for (const role of ['hunter', 'creature'] as const) {
+  test(`game audio unlocks and plays the ${role} action once per press`, async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', error => errors.push(error.message));
+    const network = observeGame(page);
+    const { count, music } = await observeAudio(page);
+    await page.goto('/');
+    await expect(page.locator('#transition')).toBeHidden();
+    await openMenu(page, '#menu-room-section');
+    await page.getByRole('button', { name: 'Create test lobby' }).click();
+    await closeMenu(page);
+    await page.getByLabel('Debug role').selectOption(role);
+    await page.getByRole('button', { name: 'Begin the evening' }).click();
+    await expect.poll(() => count(role === 'hunter' ? 'role/hunter' : 'role/host')).toBe(1);
+    await expect.poll(() => network.latest()?.roundState).toBe('running');
+    expect(await count('doors/begin')).toBe(1);
+    expect(await music()).toBe(0);
+    const action = role === 'hunter' ? 'flashlight' : 'sprint/launch';
+    await page.keyboard.down('Space');
+    await expect.poll(() => count(action)).toBe(1);
+    if (role === 'creature') await expect.poll(() => count('sprint/rush')).toBe(1);
+    await page.keyboard.up('Space');
+    await expect.poll(() => network.latest()?.hunters.some(h => h.light)).toBe(false);
+    if (role === 'creature') await expect.poll(() => count('sprint/brake')).toBe(1);
+    expect(await count(action)).toBe(1);
+    expect(await count('house/room')).toBe(1);
+    await page.locator('#audio-toggle').click();
+    await page.getByRole('button', { name: 'Mute sounds' }).click();
+    await expect(page.locator('#sounds-volume')).toHaveValue('0');
+    await page.keyboard.down('Space');
+    await expect.poll(() => role === 'hunter' ? network.hunter().hunters.some(h => h.light) : network.creature().sprinting).toBe(true);
+    await page.keyboard.up('Space');
+    expect(await count(action)).toBe(1);
+    expect(errors).toEqual([]);
+  });
+}
 
 test('the mouse leads the player and holds its action, and clicking about never highlights the page', async ({ page }) => {
   const network = observeGame(page);
