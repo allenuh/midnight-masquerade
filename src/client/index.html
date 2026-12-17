@@ -14,6 +14,16 @@
     <link rel="stylesheet" href="/style.css" />
   </head>
   <body>
+    <div id="audio-controls" role="group" aria-label="Game audio">
+      <input id="audio-volume" type="range" min="0" max="100" value="65" aria-label="Game volume" />
+      <button id="audio-toggle" type="button" aria-label="Mute game" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path fill="currentColor" d="M2 9h4l6-5v16l-6-5H2z"/>
+          <path class="waves" d="M15 8q4 4 0 8m3-11q7 7 0 14"/>
+          <path class="silent" d="m16 9 6 6m0-6-6 6"/>
+        </svg>
+      </button>
+    </div>
     <!-- The screen wipe (transition.ts), over everything. The page opens covered by its background,
          which is inline, and it comes first, so nothing can paint before it. -->
     <canvas id="transition" aria-hidden="true" style="position: fixed; inset: 0; z-index: 10; width: 100%; height: 100%; background: #0d0a10"></canvas>

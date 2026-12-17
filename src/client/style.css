@@ -2357,6 +2357,53 @@ canvas {
   height: 36px;
 }
 
+/* A small brass speaker in the unused lower right corner, on every screen. */
+#audio-controls {
+  position: fixed;
+  z-index: 2;
+  right: 14px;
+  bottom: 14px;
+  display: flex;
+  align-items: center;
+  background: #1d1822ed;
+  border: 1px solid var(--gilt);
+  border-radius: 20px;
+  color: var(--gold);
+  box-shadow: 0 2px 5px #0006;
+}
+
+#audio-toggle {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  width: 36px;
+  height: 36px;
+  background: transparent;
+  border: none;
+  border-radius: 50%;
+}
+
+#audio-toggle:hover { color: var(--cream); }
+#audio-toggle svg { width: 21px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
+#audio-toggle[aria-pressed="true"] .waves,
+#audio-toggle[aria-pressed="false"] .silent { display: none; }
+
+#audio-volume {
+  width: 0;
+  padding: 0;
+  margin: 0;
+  border: none;
+  opacity: 0;
+  accent-color: var(--gold);
+  cursor: pointer;
+}
+
+#audio-controls:is(:hover, :focus-within) #audio-volume {
+  width: 100px;
+  margin: 0 4px 0 14px;
+  opacity: 1;
+}
+
 /* ---------- Debug menu (debug-menu.ts): a translucent panel down the right, toggled with ` ---------- */
 
 #debug-menu {

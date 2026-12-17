@@ -2,6 +2,7 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 import { PerspectiveCamera, Vector3 } from 'three';
 import { cameraFor } from '../src/client/camera-config.js';
+import { clips } from '../src/client/sound-bank.js';
 import { GAMEPLAY } from '../src/shared/gameplay-config.js';
 import { maskName } from '../src/shared/masks.js';
 import type { HunterView, Position, RoomMessage, ServerMessage } from '../src/shared/protocol.js';
@@ -1198,6 +1199,55 @@ test('a wait with no answer gives the title back, and a wrong code never covers 
   await expect(page.locator('#room-screen')).toBeVisible();
   await expect(wipe).toBeHidden();
 });
+
+for (const role of ['hunter', 'creature'] as const) {
+  test(`game audio unlocks and plays the ${role} action once per press`, async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', error => errors.push(error.message));
+    const network = observeGame(page);
+    // Observe the real Web Audio scheduler without changing the game's output graph.
+    await page.addInitScript(() => {
+      const started: number[] = [];
+      Object.assign(window, { started });
+      const start = AudioBufferSourceNode.prototype.start;
+      AudioBufferSourceNode.prototype.start = function (when, offset, duration) {
+        start.call(this, when, offset, duration);
+        if (this.context.state === 'running' && this.buffer && offset !== undefined) {
+          const from = Math.round(this.buffer.sampleRate * offset);
+          const samples = this.buffer.getChannelData(0).subarray(from, from + this.buffer.sampleRate / 2);
+          if (samples.some(x => Math.abs(x) > .0001)) started.push(offset);
+        }
+      };
+    });
+    const count = (clip: keyof typeof clips) => page.evaluate(offset =>
+      (window as unknown as { started: number[] }).started.filter(t => t === offset).length, clips[clip][0]);
+    await page.goto('/');
+    await expect(page.locator('#transition')).toBeHidden();
+    await openMenu(page, '#menu-room-section');
+    await page.getByRole('button', { name: 'Create test lobby' }).click();
+    await closeMenu(page);
+    await page.getByLabel('Debug role').selectOption(role);
+    await page.getByRole('button', { name: 'Begin the evening' }).click();
+    await expect.poll(() => count(role === 'hunter' ? 'role/hunter' : 'role/host')).toBe(1);
+    await expect.poll(() => network.latest()?.roundState).toBe('running');
+    const action = role === 'hunter' ? 'flashlight' : 'sprint/launch';
+    await page.keyboard.down('Space');
+    await expect.poll(() => count(action)).toBe(1);
+    if (role === 'creature') await expect.poll(() => count('sprint/rush')).toBe(1);
+    await page.keyboard.up('Space');
+    await expect.poll(() => network.latest()?.hunters.some(h => h.light)).toBe(false);
+    if (role === 'creature') await expect.poll(() => count('sprint/brake')).toBe(1);
+    expect(await count(action)).toBe(1);
+    expect(await count('house/room')).toBe(1);
+    await page.locator('#audio-toggle').click();
+    await expect(page.locator('#audio-volume')).toHaveValue('0');
+    await page.keyboard.down('Space');
+    await expect.poll(() => role === 'hunter' ? network.hunter().hunters.some(h => h.light) : network.creature().sprinting).toBe(true);
+    await page.keyboard.up('Space');
+    expect(await count(action)).toBe(1);
+    expect(errors).toEqual([]);
+  });
+}
 
 test('the mouse leads the player and holds its action, and clicking about never highlights the page', async ({ page }) => {
   const network = observeGame(page);
