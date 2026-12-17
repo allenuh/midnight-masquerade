@@ -23,7 +23,8 @@ import { createTransition } from './transition.js';
 import { createVolumeControl } from './volume.js';
 import { createMaskPicker } from './mask-picker.js';
 import { createMaskPreview } from './mask-preview.js';
-import { saveColour, savedColour } from './colours.js';
+import { dress, saveColour, savedColour } from './colours.js';
+import { OWN } from './own-character.js';
 import { saveMask, savedMask } from './masks.js';
 import { createNameField, saveName, savedName } from './names.js';
 import { MASK_IDS, seatMask, type MaskId } from '../shared/masks.js';
@@ -48,6 +49,7 @@ const copyLinkButton = element<HTMLButtonElement>('#copy-link');
 const leaveButton = element<HTMLButtonElement>('#leave-room');
 const inviteLink = element<HTMLInputElement>('#invite-link');
 const hudLayer = element('#hud-layer');
+const ownArrow = element('#own-arrow');
 const menu = element('#menu');
 const createButton = element<HTMLButtonElement>('#create');
 const joinForm = element<HTMLFormElement>('#join-form');
@@ -132,6 +134,8 @@ function start(
   // A new scene's first frame compiles its shaders, which freezes the page, even if only briefly once
   // the browser has them cached. So it waits while a wipe's diamonds are moving (draw).
   let sceneIsNew = false;
+  // The latest round, and when it opened, for the camera's opening close-up (own-character.ts).
+  let opening: { round: number | null; at: number } = { round: null, at: 0 };
 
   // Compiles the game's shaders while the opening cover hides the freeze, by building a scene on a map
   // nobody sees (warm-up-map.ts) and drawing it once. It is never disposed: that would delete its
@@ -640,6 +644,7 @@ function start(
       return;
     }
     const roundChanged = snapshot?.roundId !== message.roundId;
+    if (roundChanged) opening = { round: message.roundId, at: performance.now() };
     snapshot = message;
     if (world && audio.ready()) sounds.update(message, room?.tuning ?? DEFAULT_TUNING, world, CHARACTERS.WALK_RATE_SPEED);
     else sounds.reset();
@@ -827,6 +832,20 @@ function start(
     scene.resize(width, height);
   }
 
+  // The arrow over this player's own character, in its guest's colour (the Creature's is paper).
+  function placeArrow(): void {
+    const { x, y, level } = scene?.arrow ?? { x: 0, y: 0, level: 0 };
+    ownArrow.hidden = level === 0 || !scene || !shownSnapshot;
+    if (ownArrow.hidden || !scene) return;
+    const snapshot = shownSnapshot;
+    const own = snapshot?.role === 'hunter' ? snapshot.hunters.find((hunter) => hunter.id === snapshot.self) : undefined;
+    if (own) dress(ownArrow, own.colour);
+    else ownArrow.style.removeProperty('--guest');
+    ownArrow.style.setProperty('--arrow-size', `${OWN.ARROW_SIZE}px`);
+    ownArrow.style.opacity = String(level);
+    ownArrow.style.transform = `translate(${x * HUD_WIDTH}px, ${(y * HUD_WIDTH) / scene.aspect}px)`;
+  }
+
   // Render the latest authoritative state; the client does not simulate movement or hits.
   let animationFrame = 0;
   let letterbox = '';
@@ -836,9 +855,12 @@ function start(
     const sparklePreview = debugMenu.takeSparklePreview(); // DEBUG-MENU
     if (sparklePreview) scene?.previewSparkle(sparklePreview); // DEBUG-MENU
     if (debugMenu.takeExorcismPreview()) scene?.previewExorcism(); // DEBUG-MENU
+    if (debugMenu.takeOpeningPreview()) opening.at = performance.now(); // DEBUG-MENU
     // Behind the lobby nobody sees the arena, so only its first frame is drawn, to compile its shaders.
     if (sceneIsNew ? !transition.animating() : !container.hidden) {
-      const frame = scene?.render(shownSnapshot, room?.tuning ?? DEFAULT_TUNING, debugMenu.fearPreview, debugMenu.firePreview); // DEBUG-MENU: was FEAR_PREVIEW
+      const frame = scene?.render(shownSnapshot, room?.tuning ?? DEFAULT_TUNING, debugMenu.fearPreview, debugMenu.firePreview, // DEBUG-MENU: was FEAR_PREVIEW
+        shownSnapshot?.roundId === opening.round ? (performance.now() - opening.at) / 1000 : Infinity);
+      placeArrow();
       if (frame?.heartbeat && shownSnapshot === snapshot && snapshot?.roundState === 'running') {
         const strength = .19 + frame.heartStrength * .46;
         audio.mix.play(`heartbeat/${frame.heartbeat}`, strength * (frame.heartbeat === 'dub' ? FEAR_TIMING.DUB_STRENGTH : 1));

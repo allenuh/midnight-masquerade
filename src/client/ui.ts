@@ -483,9 +483,10 @@ export function createRoleReveal() {
       if (snapshot?.roundState === 'reveal') {
         if (snapshot.roundId === round) return;
         round = snapshot.roundId;
-        setTiles(title, [ransom(snapshot.role === 'creature' ? 'YOU ARE THE CREATURE' : 'YOU ARE A HUNTER', 60)]);
-        const mask = snapshot.role === 'creature' ? null : snapshot.hunters.find((hunter) => hunter.id === snapshot.self)?.mask;
-        detail.textContent = mask ? maskName(mask).toUpperCase() : '';
+        setTiles(title, [ransom(snapshot.role === 'creature' ? 'YOU ARE THE CREATURE' : 'YOU ARE A HUNTER', 54)]);
+        const own = snapshot.role === 'creature' ? undefined : snapshot.hunters.find((hunter) => hunter.id === snapshot.self);
+        detail.textContent = own ? maskName(own.mask).toUpperCase() : '';
+        if (own) dress(overlay, own.colour);
         // Taken off and put back with a style flush between, so a restart mid-reveal plays it again.
         overlay.classList.remove('entering', 'leaving');
         overlay.hidden = false;

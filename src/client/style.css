@@ -1801,17 +1801,25 @@ canvas {
   transform: rotate(-2deg);
 }
 
-/* The role reveal: a cut-out title in the middle of the arena, the game dimmed behind it. */
+/* The role reveal: a cut-out title under the clock, over a shade that leaves the middle of the arena
+   clear: the camera is close on this player's own character there (own-character.ts). */
 #overlay {
   position: absolute;
   inset: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 18px;
+  gap: 14px;
+  padding-top: 150px;
   text-align: center;
-  background: rgba(11, 10, 14, 0.6);
+}
+
+#overlay::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(rgba(11, 10, 14, 0.85), rgba(11, 10, 14, 0.7) 28%, rgba(11, 10, 14, 0) 46%);
 }
 
 #overlay p {
@@ -1827,7 +1835,7 @@ canvas {
 #overlay-detail {
   padding: 4px 14px;
   background: var(--ink);
-  color: var(--gold);
+  color: var(--guest-on-ink, var(--gold));
   font-size: 20px;
   font-weight: 700;
   letter-spacing: 0.24em;
@@ -1836,6 +1844,32 @@ canvas {
 
 #overlay-detail:empty {
   display: none;
+}
+
+/* A paper arrow in the guest's colour. main.ts moves the box to the point over the character's head;
+   the arrow stands on that point and hops in the letters' stop motion. */
+#own-arrow {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+}
+
+#own-arrow svg {
+  position: absolute;
+  bottom: 0;
+  left: calc(var(--arrow-size) / -2);
+  width: var(--arrow-size);
+  overflow: visible;
+}
+
+#own-arrow path {
+  fill: var(--guest, var(--cream));
+  stroke: var(--ink);
+  stroke-width: 4;
+  stroke-linejoin: round;
+  paint-order: stroke;
 }
 
 /* ---------- Results ---------- */
@@ -2060,12 +2094,15 @@ canvas {
   to { opacity: 0; translate: 0 20px; scale: 0.97; rotate: 0.8deg; }
 }
 
-@keyframes dim-in {
-  from { background-color: rgba(11, 10, 14, 0); }
+@keyframes arrow-hop {
+  0%, 100% { translate: 0 0; rotate: -2deg; }
+  25% { translate: 0 -7px; rotate: 1deg; }
+  50% { translate: 0 -11px; rotate: 3deg; }
+  75% { translate: 0 -5px; rotate: 0deg; }
 }
 
-@keyframes dim-out {
-  to { background-color: rgba(11, 10, 14, 0); }
+@keyframes dim-in {
+  from { background-color: rgba(11, 10, 14, 0); }
 }
 
 @keyframes fade-away {
@@ -2093,8 +2130,12 @@ canvas {
 
   /* The role reveal. --enter-delay comes from ui.ts: it follows the wipe that opens the round. The
      server's 3 s begin with that wipe, so about a second of it is left to read the finished title. */
-  #overlay.entering {
-    animation: dim-in 0.35s ease-out var(--enter-delay, 0s) backwards;
+  #overlay.entering::before {
+    animation: picker-dim-in 0.35s ease-out var(--enter-delay, 0s) backwards;
+  }
+
+  #own-arrow svg {
+    animation: arrow-hop 0.5s steps(1, end) infinite;
   }
 
   #overlay.entering #overlay-title .tile {
@@ -2107,8 +2148,8 @@ canvas {
   }
 
   /* The round is live by now, so this is quick. */
-  #overlay.leaving {
-    animation: dim-out 0.4s ease-out forwards;
+  #overlay.leaving::before {
+    animation: fade-away 0.4s ease-out forwards;
   }
 
   #overlay.leaving #overlay-title .tile {
