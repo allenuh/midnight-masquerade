@@ -71,7 +71,7 @@ add('Candles', 'vfx.ts', 'CANDLE_LIGHT', CANDLE_LIGHT, {
   CANDLE_LIGHT_INTENSITY: [0, 8, 0.05], CANDLE_LIGHT_MAX: intensity, CANDLE_HALO_INTENSITY: [0, 8, 0.05],
 });
 add('Candles', 'props.ts', 'CANDLE_FLAMES', CANDLE_FLAMES, {
-  HALO_RADIUS: [0, 40, 0.5], FLICKER_STRETCH: [0, 0.5, 0.01], LIGHT_FLICKER: unit,
+  HALO_RADIUS: [0, 40, 0.5], LIGHT_FLICKER: unit,
 });
 
 add('Battery glow', 'vfx.ts', 'BATTERY_LIGHT', BATTERY_LIGHT, {

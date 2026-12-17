@@ -183,6 +183,8 @@ float borderIn(ivec2 cell) {
   vec2 f = (inTiles - vec2(cell)) * borderTile;
   vec2 g = vec2(borderTile) - f;
   float d = 1e4;
+  // No edge is nearer than the tile's own, so most of a tile needs no look at its neighbours.
+  if (min(min(f.x, f.y), min(g.x, g.y)) < borderWidth) {
   if (borderIn(cell + ivec2(-1, 0)) < 0.5) d = min(d, f.x);
   if (borderIn(cell + ivec2(1, 0)) < 0.5) d = min(d, g.x);
   if (borderIn(cell + ivec2(0, -1)) < 0.5) d = min(d, f.y);
@@ -191,6 +193,7 @@ float borderIn(ivec2 cell) {
   if (borderIn(cell + ivec2(1, -1)) < 0.5) d = min(d, max(g.x, f.y));
   if (borderIn(cell + ivec2(-1, 1)) < 0.5) d = min(d, max(f.x, g.y));
   if (borderIn(cell + ivec2(1, 1)) < 0.5) d = min(d, max(g.x, g.y));
+  }
   if (d < borderWidth) {
     vec4 band = texture2D(borderProfile, vec2(d / borderWidth, 0.5));
     const vec3 luma = vec3(0.299, 0.587, 0.114);
@@ -201,6 +204,13 @@ float borderIn(ivec2 cell) {
   };
   return material;
 }
+
+// The room is drawn nearest the camera first, before everything at the default order 0: the props, then
+// the walls, then the floors. What a nearer surface hides is then never lit, and the lights are the dearest
+// thing in the picture.
+export const PROP_RENDER_ORDER = -3;
+const WALL_RENDER_ORDER = -2;
+const FLOOR_RENDER_ORDER = -1;
 
 // One mesh per finish: every floor tile of one style, every wall face of one wallpaper, and
 // every cap of one wallpaper are each a single draw. `dispose` frees what this map made (its
@@ -215,18 +225,22 @@ export function buildSurfaceMeshes(world: World, textures: SurfaceTextures): { g
     masks.push(texture);
     return texture;
   };
-  const add = (quads: Quad[], material: MeshLambertMaterial) => group.add(new Mesh(geometryOf(quads), material));
+  const add = (quads: Quad[], material: MeshLambertMaterial, renderOrder = WALL_RENDER_ORDER) => {
+    const mesh = new Mesh(geometryOf(quads), material);
+    mesh.renderOrder = renderOrder;
+    group.add(mesh);
+  };
   for (const [floor, quads] of surfaces.floor) {
     const texture = textures.floor.get(floor);
     if (!texture) {
-      add(quads, plain(PLAIN_FLOOR));
+      add(quads, plain(PLAIN_FLOOR), FLOOR_RENDER_ORDER);
       continue;
     }
     const material = textured(texture);
     const inFinish = (x: number, y: number) => map.terrain[y][x] === TERRAIN.open && map.floor[y][x] === floor;
     if (floor === FLOOR.runner) bordered(material, maskOf(inFinish), textures.profiles.runner, RUNNER_BORDER, 0);
     if (floor === FLOOR.doorway) bordered(material, maskOf(inFinish), textures.profiles.doorway, DOORWAY_BORDER, 0);
-    add(quads, material);
+    add(quads, material, FLOOR_RENDER_ORDER);
   }
   for (const [wallpaper, quads] of surfaces.wall) {
     const texture = textures.wallpaper.get(wallpaper);

@@ -314,7 +314,7 @@ export function mountDebugMenu(send: (message: ClientMessage) => void, initialFe
       const now = performance.now();
       if (now - perfFrom >= PERF_INTERVAL) {
         const { calls, triangles } = renderer.info.render;
-        perfText.textContent = `${Math.round((frames * 1000) / (now - perfFrom))} fps · ${calls} draw calls · ${triangles} triangles`;
+        perfText.textContent = `${Math.round((frames * 1000) / (now - perfFrom))} fps · ${calls} draw calls · ${triangles} triangles · ${renderer.domElement.width} × ${renderer.domElement.height}`;
         frames = 0;
         perfFrom = now;
       }

@@ -36,6 +36,16 @@ export function wallDistance(
   return nearest;
 }
 
+// The boxes a level ray of at most `maxDistance` from `origin` could touch, so that a fan of many rays only
+// tests those. wallDistance gives the same answer with them as with all of `boxes`.
+export function boxesWithin(origin: Position, maxDistance: number, boxes: readonly WallBox[]): WallBox[] {
+  return boxes.filter(({ min, max }) => {
+    const x = Math.max(min.x - origin.x, 0, origin.x - max.x);
+    const z = Math.max(min.z - origin.z, 0, origin.z - max.z);
+    return x * x + z * z <= maxDistance * maxDistance;
+  });
+}
+
 export function segmentBlocked(from: Position, to: Position, boxes: readonly WallBox[]): boolean {
   const length = Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z);
   if (length === 0) return false;

@@ -1,13 +1,15 @@
-// Post-processing over the finished picture: a soft bloom on the brightest things (the lens
-// glow, the burning Creature, the core of a flashlight's pool) and a quiet night grade with a
-// vignette, both switched live by VFX.bloom and VFX.grade (vfx.ts); a Hunter's fear effects
+// Post-processing over the finished picture. Everything that works on one pixel at a time is one shader
+// (the finish), as each full-screen pass costs a weak graphics chip about as much as a whole effect.
+// The effects: a soft bloom on the brightest things (the lens glow, the burning Creature, the core of a
+// flashlight's pool) and a quiet night grade with a vignette, both switched live by VFX.bloom and VFX.grade (vfx.ts); a Hunter's fear effects
 // (fear.ts), which are the proximity warning and so are never switched off; and the Creature's red
 // vision (vision.ts).
 import {
-  Color, DepthTexture, HalfFloatType, type PerspectiveCamera, type Scene, Vector2, type WebGLRenderer, WebGLRenderTarget,
+  Color, DepthTexture, type PerspectiveCamera, RGBFormat, type Scene, ShaderMaterial, type Texture, UnsignedInt101111Type, Vector2,
+  type WebGLRenderer, WebGLRenderTarget,
 } from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
@@ -41,35 +43,31 @@ export const GRADE = {
 const uniformsOf = (values: Record<string, number>) =>
   Object.fromEntries(Object.entries(values).map(([key, value]) => [key, { value }]));
 
-const GRADE_SHADER = {
-  uniforms: { tDiffuse: { value: null }, ...uniformsOf(GRADE) },
-  vertexShader: /* glsl */ `
-varying vec2 vUv;
-void main() {
-  vUv = uv;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-}`,
-  fragmentShader: /* glsl */ `
+// The picture at `at` with its bloom added and graded.
+const GRADE_GLSL = /* glsl */ `
 uniform sampler2D tDiffuse;
+uniform sampler2D tBloom;
+uniform float bloomOn;
+uniform float gradeOn;
 ${Object.keys(GRADE).map((key) => `uniform float ${key};`).join('\n')}
-varying vec2 vUv;
-void main() {
-  vec4 texel = texture2D(tDiffuse, vUv);
-  vec3 color = max(texel.rgb, vec3(0.0));
+vec3 gradedAt(vec2 at) {
+  vec3 color = max(textureLod(tDiffuse, at, 0.0).rgb, vec3(0.0));
+  if (bloomOn > 0.0) color += textureLod(tBloom, at, 0.0).rgb;
+  if (gradeOn <= 0.0) return color;
   float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
   // Saturation: less in the dark, a little more where it is lit.
   float lit = smoothstep(0.02, 0.4, luma);
   float saturation = mix(1.0 - SHADOW_DESATURATION, 1.0 + HIGHLIGHT_SATURATION, lit);
   color = max(mix(vec3(luma), color, saturation), vec3(0.0));
   // Contrast on brightness only, as one factor on all three channels.
-  float graded = GRADE_PIVOT * pow(max(luma, 1e-5) / GRADE_PIVOT, GRADE_CONTRAST);
-  color *= graded / max(luma, 1e-5);
+  if (GRADE_CONTRAST != 1.0) {
+    float graded = GRADE_PIVOT * pow(max(luma, 1e-5) / GRADE_PIVOT, GRADE_CONTRAST);
+    color *= graded / max(luma, 1e-5);
+  }
   // Vignette: an ellipse following the arena's shape.
-  float edge = smoothstep(VIGNETTE_START, VIGNETTE_END, length((vUv - 0.5) * 2.0));
-  color *= 1.0 - VIGNETTE_STRENGTH * edge;
-  gl_FragColor = vec4(color, texel.a);
-}`,
-};
+  float edge = smoothstep(VIGNETTE_START, VIGNETTE_END, length((at - 0.5) * 2.0));
+  return color * (1.0 - VIGNETTE_STRENGTH * edge);
+}`;
 
 // The fear effects around the viewer's own Hunter (values from fear.ts). Distances are world
 // units: `scale` converts them to screen heights, and `focus` is the Hunter on screen (UV). The
@@ -138,9 +136,13 @@ export const FEAR_PASS = {
 export const FEAR_LINE_COLOR = { LINE_COLOR: '#4f2d66' };
 const LINE_SLOTS = 32;
 
-const FEAR_SHADER = {
+// The finish: bloom, grade, fear and the canvas's colour space. Each part of the fear is skipped wherever
+// it could change nothing: in a band that does not use it, and outside the ring it reaches. The values ease
+// toward 0 without ever quite getting there (fear.ts), so each stops where it is too small to see.
+const FINISH_SHADER = {
   uniforms: {
-    tDiffuse: { value: null }, focus: { value: new Vector2(0.5, 0.5) }, aspect: { value: 1 }, scale: { value: 0.002 },
+    tDiffuse: { value: null }, tBloom: { value: null as Texture | null }, bloomOn: { value: 0 }, gradeOn: { value: 0 }, fearOn: { value: 0 },
+    ...uniformsOf(GRADE), focus: { value: new Vector2(0.5, 0.5) }, aspect: { value: 1 }, scale: { value: 0.002 },
     radius: { value: 600 }, softness: { value: 300 }, darkness: { value: 0 }, desaturation: { value: 0 },
     tendrils: { value: 0 }, aberration: { value: 0 }, tvStatic: { value: 0 }, pulse: { value: 0 }, time: { value: 0 },
     lineFocus: { value: new Vector2(0.5, 0.5) }, pixels: { value: 600 }, lineColor: { value: new Color(FEAR_LINE_COLOR.LINE_COLOR) },
@@ -148,9 +150,15 @@ const FEAR_SHADER = {
     linePhase: { value: 0 },
     ...uniformsOf(FEAR_PASS),
   },
-  vertexShader: GRADE_SHADER.vertexShader,
+  vertexShader: /* glsl */ `
+varying vec2 vUv;
+void main() {
+  vUv = uv;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}`,
   fragmentShader: /* glsl */ `
-uniform sampler2D tDiffuse;
+${GRADE_GLSL}
+uniform float fearOn;
 ${Object.keys(FEAR_PASS).map((key) => `uniform float ${key};`).join('\n')}
 uniform vec2 focus;
 uniform float aspect;
@@ -241,15 +249,18 @@ vec2 fearLines() {
 vec3 fearDrain(vec3 color, float amount) {
   return mix(color, vec3(dot(color, vec3(0.2126, 0.7152, 0.0722))), amount);
 }
-void main() {
+vec3 feared() {
   vec2 offset = (vUv - focus) * vec2(aspect, 1.0);
   float distance = length(offset) / scale;
   // Tendrils: the edge wavers like ink, by direction from the Hunter (no seam) and drifting.
-  vec2 around = offset / max(length(offset), 1e-4);
-  float wisps = fearFbm(around * 2.2 + vec2(time * 0.21, -time * 0.17) + distance * 0.006) - 0.5;
-  float reach = min(softness * TENDRIL_REACH, radius * TENDRIL_MAX);
-  float edge = distance + tendrils * wisps * reach;
+  float reach = tendrils * min(softness * TENDRIL_REACH, radius * TENDRIL_MAX);
+  float edge = distance;
   float inner = radius * (1.0 - PULSE_SQUEEZE * pulse);
+  // They move the edge by half their reach at most, so further off it is all clear or all dark.
+  if (reach > 0.05 && distance > inner - 0.5 * reach && distance < inner + softness + 0.5 * reach) {
+    vec2 around = offset / max(length(offset), 1e-4);
+    edge += reach * (fearFbm(around * 2.2 + vec2(time * 0.21, -time * 0.17) + distance * 0.006) - 0.5);
+  }
   float dark = darkness * smoothstep(inner, inner + softness, edge);
   float far = smoothstep(inner * 0.6, inner + softness, distance);
   dark = min(0.98, dark + PULSE_DARKEN * pulse * far);
@@ -257,19 +268,20 @@ void main() {
   float split = smoothstep(inner * 0.5, inner + softness * 0.6, distance)
     * (1.0 - smoothstep(inner + softness, inner + softness * ABERRATION_RING, distance));
   vec2 shift = (vUv - focus) * aberration * ABERRATION_SHIFT * split;
-  vec4 texel = texture2D(tDiffuse, vUv);
   float drain = desaturation * (0.35 + 0.65 * far);
-  vec3 centre = fearDrain(texel.rgb, drain);
-  vec3 fringe = vec3(fearDrain(texture2D(tDiffuse, vUv + shift).rgb, drain).r, centre.g,
-    fearDrain(texture2D(tDiffuse, vUv - shift).rgb, drain).b) - centre;
-  vec3 color = centre * (1.0 - dark)
-    + fringe * ABERRATION_SATURATION * (1.0 - dark * ABERRATION_THROUGH_DARK);
+  vec3 centre = fearDrain(gradedAt(vUv), drain);
+  vec3 color = centre * (1.0 - dark);
+  if (aberration * ABERRATION_SHIFT * split > 1e-4) {
+    vec3 fringe = vec3(fearDrain(gradedAt(vUv + shift), drain).r, centre.g, fearDrain(gradedAt(vUv - shift), drain).b) - centre;
+    color += fringe * ABERRATION_SATURATION * (1.0 - dark * ABERRATION_THROUGH_DARK);
+  }
   // Panic lines: the black edge, then the pale core over it.
   vec2 ink = fearLines();
   color = mix(color, vec3(0.0), ink.y);
   color = mix(color, lineColor, ink.x);
   // TV static: scanlines, then snow, stronger inside the rolling band. The frame number is wrapped
   // so the hash's input stays small and its pattern never degrades over a long match.
+  if (tvStatic < 2e-3) return max(color, vec3(0.0));
   float row = mod(floor(gl_FragCoord.y / STATIC_PIXEL), 3.0);
   color *= 1.0 - STATIC_SCANLINES * tvStatic * step(row, 0.5);
   float frame = mod(floor(time * STATIC_FPS), 251.0);
@@ -278,10 +290,71 @@ void main() {
   float band = 1.0 + (STATIC_BAND - 1.0) * smoothstep(0.0, (STATIC_BAND_HEIGHT / 2.0), roll)
     * (1.0 - smoothstep((STATIC_BAND_HEIGHT / 2.0), STATIC_BAND_HEIGHT, roll));
   vec3 perceived = sqrt(max(color, vec3(0.0))) + snow * tvStatic * STATIC_AMOUNT * band;
-  color = perceived * max(perceived, vec3(0.0));
-  gl_FragColor = vec4(max(color, vec3(0.0)), texel.a);
+  return perceived * max(perceived, vec3(0.0));
+}
+void main() {
+  gl_FragColor = vec4(fearOn > 0.0 ? feared() : gradedAt(vUv), 1.0);
+  #include <colorspace_fragment>
 }`,
 };
+
+// three.js's bloom without the work that never shows: it leaves its light in a texture for the finish to
+// add, rather than drawing it over the whole picture, and clears nothing it is about to cover. It also
+// starts from a quarter of the picture's width rather than half: at this strength nobody can tell.
+class BloomPass extends UnrealBloomPass {
+  private readonly quad = new FullScreenQuad();
+
+  constructor() {
+    super(new Vector2(MIN_SIZE, MIN_SIZE), BLOOM.BLOOM_STRENGTH, BLOOM.BLOOM_RADIUS, BLOOM.BLOOM_THRESHOLD);
+    for (const { texture } of [this.renderTargetBright, ...this.renderTargetsHorizontal, ...this.renderTargetsVertical]) {
+      texture.format = RGBFormat;
+      texture.type = UnsignedInt101111Type;
+    }
+  }
+
+  override setSize(width: number, height: number): void {
+    super.setSize(width / 2, height / 2);
+  }
+
+  get light(): Texture {
+    return this.renderTargetsHorizontal[0].texture;
+  }
+
+  override render(renderer: WebGLRenderer, _writeBuffer: WebGLRenderTarget, readBuffer: WebGLRenderTarget): void {
+    const draw = (material: ShaderMaterial, target: WebGLRenderTarget) => {
+      this.quad.material = material;
+      renderer.setRenderTarget(target);
+      this.quad.render(renderer);
+    };
+    const bright = this.materialHighPassFilter;
+    bright.uniforms.tDiffuse.value = readBuffer.texture;
+    bright.uniforms.luminosityThreshold.value = this.threshold;
+    const autoClear = renderer.autoClear;
+    renderer.autoClear = false;
+    draw(bright, this.renderTargetBright);
+    let from = this.renderTargetBright;
+    for (const [mip, blur] of this.separableBlurMaterials.entries()) {
+      blur.uniforms.colorTexture.value = from.texture;
+      blur.uniforms.direction.value = ACROSS;
+      draw(blur, this.renderTargetsHorizontal[mip]);
+      blur.uniforms.colorTexture.value = this.renderTargetsHorizontal[mip].texture;
+      blur.uniforms.direction.value = DOWN;
+      draw(blur, this.renderTargetsVertical[mip]);
+      from = this.renderTargetsVertical[mip];
+    }
+    this.compositeMaterial.uniforms.bloomStrength.value = this.strength;
+    this.compositeMaterial.uniforms.bloomRadius.value = this.radius;
+    draw(this.compositeMaterial, this.renderTargetsHorizontal[0]);
+    renderer.autoClear = autoClear;
+  }
+
+  override dispose(): void {
+    super.dispose();
+    this.quad.dispose();
+  }
+}
+const ACROSS = new Vector2(1, 0);
+const DOWN = new Vector2(0, 1);
 
 // The smallest size the composer is given: the bloom halves its target five times, and a
 // zero-sized target is an incomplete framebuffer. The arena is 1 px across before layout.
@@ -298,62 +371,62 @@ export type Post = {
   setSize: (width: number, height: number) => void; dispose: () => void;
 };
 
-// The composer renders the scene into a half-float target (so bright light can exceed 1 for the
-// bloom), then blooms, grades, and converts to the canvas's colour space in OutputPass, as rendering
-// straight to it did. With bloom and grade off, no fear and no vision, it renders straight to the canvas. The
-// game has no anti-aliasing anywhere, on purpose: hard edges suit its look.
+// The composer renders the scene into a float target (so bright light can exceed 1 for the bloom; three
+// small floats in 32 bits, as memory is what a graphics chip without its own runs out of first), then
+// blooms. The finish adds that, grades it, lays the fear over it and converts it to the canvas's colour
+// space, as rendering straight to it did. With bloom and grade off, no fear and no vision, it renders
+// straight to the canvas. The game has no anti-aliasing anywhere, on purpose: hard edges suit its look.
 export function createPost(renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera, floorY: number, wallHeight: number): Post {
   const target = new WebGLRenderTarget(MIN_SIZE, MIN_SIZE, {
-    type: HalfFloatType, depthTexture: new DepthTexture(MIN_SIZE, MIN_SIZE),
+    format: RGBFormat, type: UnsignedInt101111Type, depthTexture: new DepthTexture(MIN_SIZE, MIN_SIZE),
   });
   const composer = new EffectComposer(renderer, target);
   composer.addPass(new RenderPass(scene, camera));
   const vision = new VisionPass(camera, floorY, wallHeight);
   vision.enabled = false;
   composer.addPass(vision);
-  const bloom = new UnrealBloomPass(new Vector2(MIN_SIZE, MIN_SIZE), BLOOM.BLOOM_STRENGTH, BLOOM.BLOOM_RADIUS, BLOOM.BLOOM_THRESHOLD);
+  const bloom = new BloomPass();
   composer.addPass(bloom);
-  const grade = new ShaderPass(GRADE_SHADER);
-  composer.addPass(grade);
-  const fear = new ShaderPass(FEAR_SHADER);
-  fear.enabled = false;
-  composer.addPass(fear);
-  const output = new OutputPass();
-  composer.addPass(output);
+  const finish = new ShaderPass(FINISH_SHADER);
+  finish.uniforms.tBloom.value = bloom.light;
+  composer.addPass(finish);
+  let afraid = false;
 
   // The look values, which the debug menu may have edited since the last frame.
   function syncLook(): void {
     bloom.strength = BLOOM.BLOOM_STRENGTH;
     bloom.radius = BLOOM.BLOOM_RADIUS;
     bloom.threshold = BLOOM.BLOOM_THRESHOLD;
-    for (const [key, value] of Object.entries(GRADE)) grade.uniforms[key].value = value;
-    for (const [key, value] of Object.entries(FEAR_PASS)) fear.uniforms[key].value = value;
-    fear.uniforms.lineColor.value.set(FEAR_LINE_COLOR.LINE_COLOR);
+    for (const [key, value] of Object.entries(GRADE)) finish.uniforms[key].value = value;
+    for (const [key, value] of Object.entries(FEAR_PASS)) finish.uniforms[key].value = value;
+    finish.uniforms.lineColor.value.set(FEAR_LINE_COLOR.LINE_COLOR);
   }
 
   return {
     render() {
       syncLook();
-      if (!VFX.bloom && !VFX.grade && !fear.enabled && !vision.enabled) {
+      if (!VFX.bloom && !VFX.grade && !afraid && !vision.enabled) {
         renderer.setRenderTarget(null);
         renderer.render(scene, camera);
         return;
       }
       bloom.enabled = VFX.bloom;
-      grade.enabled = VFX.grade;
+      finish.uniforms.bloomOn.value = VFX.bloom ? 1 : 0;
+      finish.uniforms.gradeOn.value = VFX.grade ? 1 : 0;
+      finish.uniforms.fearOn.value = afraid ? 1 : 0;
       composer.render();
     },
     // One frame through every pass, so that all their shaders are compiled (scene.ts). The next
     // render() and setFear() put back what is really on.
     warmUp() {
       syncLook();
-      bloom.enabled = grade.enabled = fear.enabled = vision.enabled = true;
+      bloom.enabled = vision.enabled = true;
       composer.render();
-      fear.enabled = vision.enabled = false;
+      vision.enabled = false;
     },
     setFear(frame, focus, time) {
-      fear.enabled = frame.active;
-      const { uniforms } = fear;
+      afraid = frame.active;
+      const { uniforms } = finish;
       uniforms.focus.value.set(focus.x, focus.y);
       uniforms.lineFocus.value.set(focus.lineX, focus.lineY);
       uniforms.scale.value = focus.scale;
@@ -372,15 +445,13 @@ export function createPost(renderer: WebGLRenderer, scene: Scene, camera: Perspe
     setSize(width, height) {
       composer.setPixelRatio(renderer.getPixelRatio());
       composer.setSize(Math.max(width, MIN_SIZE), Math.max(height, MIN_SIZE));
-      fear.uniforms.aspect.value = width / height;
-      fear.uniforms.pixels.value = Math.max(height, MIN_SIZE) * renderer.getPixelRatio();
+      finish.uniforms.aspect.value = width / height;
+      finish.uniforms.pixels.value = Math.max(height, MIN_SIZE) * renderer.getPixelRatio();
     },
     dispose() {
       vision.dispose();
       bloom.dispose();
-      grade.dispose();
-      fear.dispose();
-      output.dispose();
+      finish.dispose();
       composer.dispose();
     },
   };

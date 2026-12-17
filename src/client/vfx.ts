@@ -371,15 +371,17 @@ const ROUND_LIGHT_GLSL = /* glsl */ `
 float vfxRoundLight(vec3 world, vec3 normal, vec3 center, float radius, sampler2D reaches, int slot, int rays) {
   vec2 offset = world.xz - center.xz;
   float across = length(offset);
-  if (across > radius + 2.0) return 0.0;
+  vec3 toLight = center - world;
+  float away = length(toLight);
+  if (away >= radius) return 0.0;
+  float facing = smoothstep(-0.1, 0.3, dot(normal, toLight / away));
+  if (facing <= 0.0) return 0.0;
   float ray = fract(atan(offset.y, offset.x) / (2.0 * PI)) * float(rays);
   int first = min(int(floor(ray)), rays - 1);
   float reach = mix(texelFetch(reaches, ivec2(first, slot), 0).r,
     texelFetch(reaches, ivec2((first + 1) % rays, slot), 0).r, ray - float(first));
   float wall = 1.0 - smoothstep(reach + FLASH_MARGIN, reach + FLASH_MARGIN + 2.0, across);
-  vec3 toLight = center - world;
-  float fade = 1.0 - smoothstep(0.0, 1.0, length(toLight) / radius);
-  float facing = smoothstep(-0.1, 0.3, dot(normal, normalize(toLight)));
+  float fade = 1.0 - smoothstep(0.0, 1.0, away / radius);
   return fade * fade * wall * facing;
 }
 `;
@@ -814,7 +816,11 @@ export function createHaloMaterial(color = BATTERY_LIGHT.BATTERY_LIGHT_COLOR, in
 varying vec2 vOffset;
 void main() {
   vOffset = position.xy;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  vec4 at = vec4(position, 1.0);
+  #ifdef USE_INSTANCING
+  at = instanceMatrix * at;
+  #endif
+  gl_Position = projectionMatrix * modelViewMatrix * at;
 }`,
     fragmentShader: /* glsl */ `
 uniform vec3 haloColor;

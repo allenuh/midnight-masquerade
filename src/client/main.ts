@@ -25,6 +25,7 @@ import { createMaskPicker } from './mask-picker.js';
 import { createMaskPreview } from './mask-preview.js';
 import { dress, saveColour, savedColour } from './colours.js';
 import { OWN } from './own-character.js';
+import { createAutoResolution } from './auto-resolution.js';
 import { saveMask, savedMask } from './masks.js';
 import { createNameField, saveName, savedName } from './names.js';
 import { MASK_IDS, seatMask, type MaskId } from '../shared/masks.js';
@@ -849,7 +850,13 @@ function start(
   // Render the latest authoritative state; the client does not simulate movement or hits.
   let animationFrame = 0;
   let letterbox = '';
+  // Fewer pixels for a machine that cannot keep up. Kept for the visit, whatever the map.
+  const autoResolution = createAutoResolution();
+  let drawnAt = performance.now();
   function draw(): void {
+    const now = performance.now();
+    autoResolution.frame((now - drawnAt) / 1000, snapshot?.roundState === 'running' && !container.hidden && !transition.animating());
+    drawnAt = now;
     // A moving cursor is sent on at the server's own pace.
     if (mouse.walk && mouse.moved && performance.now() - inputSentAt >= 1000 / GAMEPLAY.tickRate) sendInput();
     const sparklePreview = debugMenu.takeSparklePreview(); // DEBUG-MENU
@@ -859,7 +866,7 @@ function start(
     // Behind the lobby nobody sees the arena, so only its first frame is drawn, to compile its shaders.
     if (sceneIsNew ? !transition.animating() : !container.hidden) {
       const frame = scene?.render(shownSnapshot, room?.tuning ?? DEFAULT_TUNING, debugMenu.fearPreview, debugMenu.firePreview, // DEBUG-MENU: was FEAR_PREVIEW
-        shownSnapshot?.roundId === opening.round ? (performance.now() - opening.at) / 1000 : Infinity);
+        shownSnapshot?.roundId === opening.round ? (performance.now() - opening.at) / 1000 : Infinity, autoResolution.scale);
       placeArrow();
       if (frame?.heartbeat && shownSnapshot === snapshot && snapshot?.roundState === 'running') {
         const strength = .19 + frame.heartStrength * .46;

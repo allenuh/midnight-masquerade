@@ -43,10 +43,10 @@ import hunterModelUrl from './assets/hunter.glb?url';
 import { flashlightRange } from '../shared/flashlight.js';
 import type { Tuning } from '../shared/tuning.js';
 import { GAMEPLAY } from '../shared/gameplay-config.js';
-import { lightOccluders, type World } from '../shared/map/world.js';
+import { lightOccluders, type WallBox, type World } from '../shared/map/world.js';
 import type { MaskId } from '../shared/masks.js';
 import type { GroundPoint, HunterId, Position, ServerMessage } from '../shared/protocol.js';
-import { wallDistance } from '../shared/raycast.js';
+import { boxesWithin, wallDistance } from '../shared/raycast.js';
 import { cameraFor } from './camera-config.js';
 import { COLOURS } from './colours.js';
 import { maskModelUrl } from './masks.js';
@@ -168,6 +168,9 @@ export const CATCH = {
   ZOOM_IN_SECONDS: 0.35,
   ZOOM_OUT_SECONDS: 0.4,
 };
+// The most canvas pixels drawn per CSS pixel along each axis. A very dense screen has 2 or more, which is four
+// times the work for a difference hardly seen at that size, on laptops that mostly have no graphics card.
+const MAX_PIXEL_RATIO = 1.5;
 // Blob shadows sit this far above the floor, under the flat flashlight fan, and the viewer's own ring
 // (own-character.ts) just over them.
 const SHADOW_LIFT = 0.5;
@@ -360,9 +363,10 @@ export function createScene(
   batteryModel: BatteryModel, surfaceTextures: SurfaceTextures, propModels: PropModels, existingRenderer?: WebGLRenderer,
 ) {
   const renderer = existingRenderer ?? new WebGLRenderer({ canvas, antialias: false });
-  // The canvas's pixel ratio, scaled by VIEW.RENDER_SCALE; render() re-applies it when that changes.
+  // The canvas's pixel ratio, scaled by VIEW.RENDER_SCALE and by what a slow machine can manage
+  // (auto-resolution.ts); render() re-applies it when either changes.
   let renderScale = VIEW.RENDER_SCALE;
-  const pixelRatio = () => Math.min(window.devicePixelRatio, 2) * renderScale;
+  const pixelRatio = () => Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO) * renderScale;
   renderer.setPixelRatio(pixelRatio());
   const scene = new Scene();
   const background = new Color(NIGHT.BACKGROUND_COLOR);
@@ -543,9 +547,10 @@ export function createScene(
     const origin = {
       x: fireFloor.x, z: fireFloor.z, y: Math.min(fireFloor.y + FIRE_LIGHT.FIRE_LIGHT_HEIGHT, world.floorY + world.wallHeight - 1),
     };
+    const boxes = boxesWithin(origin, FIRE_LIGHT_REACH, fireOccluders);
     for (let ray = 0; ray < FIRE_LIGHT_RAYS; ray++) {
       const angle = (2 * Math.PI * ray) / FIRE_LIGHT_RAYS;
-      fireReachData[ray] = wallDistance(origin, { x: Math.cos(angle), y: 0, z: Math.sin(angle) }, FIRE_LIGHT_REACH, fireOccluders);
+      fireReachData[ray] = wallDistance(origin, { x: Math.cos(angle), y: 0, z: Math.sin(angle) }, FIRE_LIGHT_REACH, boxes);
     }
     fireReaches.needsUpdate = true;
     const wave = (Math.sin(seconds * 11.3) + Math.sin(seconds * 23.7 + 1.1) + Math.sin(seconds * 6.1 + 2.3)) / 3;
@@ -567,6 +572,8 @@ export function createScene(
     mixer: AnimationMixer; walk: AnimationAction; walkWeight: number; moving: boolean; lastPosition: Position | null;
     fan: Mesh; fanMaterial: MeshBasicMaterial; fanPositions: Float32Array; fanGeometry: BufferGeometry;
     beam: Mesh; beamMaterial: ShaderMaterial; glow: Mesh; shadow: Mesh;
+    // What its light's rays were last measured for (measureLight).
+    measured: { x: number; z: number; facing: number; range: number; coneAngle: number; spread: number; reach: number } | null;
   };
   const hunters = new Map<HunterId, HunterMesh>();
 
@@ -628,16 +635,31 @@ export function createScene(
 
     const mesh: HunterMesh = {
       group, pose, model, material, rim, mask: null, maskObject: null, mixer, walk, walkWeight: 0, moving: false, lastPosition: null,
-      fan, fanMaterial: flatFan, fanPositions, fanGeometry, beam, beamMaterial, glow, shadow,
+      fan, fanMaterial: flatFan, fanPositions, fanGeometry, beam, beamMaterial, glow, shadow, measured: null,
     };
     hunters.set(id, mesh);
     return mesh;
   }
 
+  // Measures how far this Hunter's light gets before the walls, for its beam, its fan and its slot of the
+  // light pool. That is 66 rays, by far the most work the processor had in a frame, and they only change
+  // with a new snapshot (30 a second), so they are kept until the Hunter moves, turns or drops a battery stage.
+  function measureLight(mesh: HunterMesh, slot: number, origin: Position, facing: number, range: number, coneAngle: number): void {
+    const spread = poolAngle(coneAngle);
+    const reach = range * FLASHLIGHT.POOL_REACH;
+    const { measured } = mesh;
+    if (measured && measured.x === origin.x && measured.z === origin.z && measured.facing === facing
+      && measured.range === range && measured.coneAngle === coneAngle && measured.spread === spread && measured.reach === reach) return;
+    mesh.measured = { x: origin.x, z: origin.z, facing, range, coneAngle, spread, reach };
+    const boxes = boxesWithin(origin, Math.max(range, reach), world.wallBoxes);
+    updateFan(mesh, origin, facing, range, coneAngle, boxes);
+    measurePool(slot, origin, facing, spread, reach, boxes);
+  }
+
   // `range` is the battery stage's reach, so the drawn fan shortens exactly when the
   // authoritative cone does: that shortening is the stage feedback. Each ray's reach is also
   // handed to the beam, which is cut at the same walls.
-  function updateFan(mesh: HunterMesh, origin: Position, facing: number, range: number, coneAngle: number): void {
+  function updateFan(mesh: HunterMesh, origin: Position, facing: number, range: number, coneAngle: number, boxes: WallBox[]): void {
     const halfAngle = (coneAngle / 2) * (Math.PI / 180);
     const reaches = mesh.beamMaterial.uniforms.reaches.value as Float32Array;
     const floorHeight = GAMEPLAY.arena.floorY + 1;
@@ -648,7 +670,7 @@ export function createScene(
     for (let ray = 0; ray <= FAN_RAYS; ray++) {
       const angle = facing - halfAngle + (2 * halfAngle * ray) / FAN_RAYS;
       const direction = { x: Math.cos(angle), y: 0, z: Math.sin(angle) };
-      const reach = wallDistance(origin, direction, range, world.wallBoxes);
+      const reach = wallDistance(origin, direction, range, boxes);
       reaches[ray] = reach;
       const offset = (ray + 1) * 3;
       fanPositions[offset] = origin.x + direction.x * reach;
@@ -679,24 +701,27 @@ export function createScene(
     mesh.beamMaterial.uniforms.floorY.value = world.floorY;
   }
 
+  const POOL_COMPONENTS = ['x', 'y', 'z', 'w'] as const;
   // The pool angle for the room's cone angle, in degrees.
   const poolAngle = (coneAngle: number) => Math.min(coneAngle * FLASHLIGHT.POOL_SPREAD, FLASHLIGHT.POOL_MAX_ANGLE);
 
   // Turns on this Hunter's slot of the light pool (vfx.ts) for this frame at `brightness`: where
-  // it stands, its facing, how far the pool reaches at this battery stage, and how far each of
-  // its rays gets before a wall, by the same wall test as the fan.
+  // it stands, its facing and how far the pool reaches at this battery stage. How far each of its rays
+  // gets before a wall, by the same wall test as the fan, is measurePool's.
   function updatePool(
-    slot: number, origin: Position, facing: number, range: number, coneAngle: number, brightness: number,
+    slot: number, origin: Position, facing: number, range: number, brightness: number,
   ): void {
-    const halfAngle = (poolAngle(coneAngle) / 2) * (Math.PI / 180);
-    const reach = range * FLASHLIGHT.POOL_REACH;
-    const component = (['x', 'y', 'z', 'w'] as const)[slot];
-    POOL_UNIFORMS.flashOrigin.value[slot].set(origin.x, origin.z, facing, reach);
-    POOL_UNIFORMS.flashOn.value[component] = brightness;
+    POOL_UNIFORMS.flashOrigin.value[slot].set(origin.x, origin.z, facing, range * FLASHLIGHT.POOL_REACH);
+    POOL_UNIFORMS.flashOn.value[POOL_COMPONENTS[slot]] = brightness;
+  }
+
+  function measurePool(slot: number, origin: Position, facing: number, spread: number, reach: number, boxes: WallBox[]): void {
+    const halfAngle = (spread / 2) * (Math.PI / 180);
+    const component = POOL_COMPONENTS[slot];
     for (let ray = 0; ray <= POOL_RAYS; ray++) {
       const angle = facing - halfAngle + (2 * halfAngle * ray) / POOL_RAYS;
       const direction = { x: Math.cos(angle), y: 0, z: Math.sin(angle) };
-      POOL_UNIFORMS.flashReach.value[ray][component] = wallDistance(origin, direction, reach, world.wallBoxes);
+      POOL_UNIFORMS.flashReach.value[ray][component] = wallDistance(origin, direction, reach, boxes);
     }
   }
 
@@ -859,14 +884,14 @@ export function createScene(
   // `tuning` is the room's: the fan's length and width follow the values the server plays by.
   // `fearPreview` (the debug menu's fear preview) replaces a Hunter's band and dread. `firePreview`
   // (the debug menu's too) sets a Creature this client can already see burning, on this screen only.
-  // `elapsed` is how many seconds ago the snapshot's round opened.
-  function render(snapshot: Snapshot | null, tuning: Tuning, fearPreview: number | null = null, firePreview = false, elapsed = Infinity) {
+  // `elapsed` is how many seconds ago the snapshot's round opened, and `autoScale` auto-resolution.ts's.
+  function render(snapshot: Snapshot | null, tuning: Tuning, fearPreview: number | null = null, firePreview = false, elapsed = Infinity, autoScale = 1) {
     // The look values (NIGHT, CHARACTERS, BATTERY_LOOK, VIEW and vfx.ts's) may have been edited
     // in the debug menu since the last frame.
     syncNight();
     syncVfxUniforms();
-    if (renderScale !== VIEW.RENDER_SCALE) {
-      renderScale = VIEW.RENDER_SCALE;
+    if (renderScale !== VIEW.RENDER_SCALE * autoScale) {
+      renderScale = VIEW.RENDER_SCALE * autoScale;
       renderer.setPixelRatio(pixelRatio());
       resize(lastWidth, lastHeight);
     }
@@ -1028,7 +1053,8 @@ export function createScene(
       mesh.glow.scale.setScalar(CHARACTERS.LENS_GLOW_RADIUS);
       if (view.light) {
         const range = flashlightRange(view.battery, tuning);
-        updateFan(mesh, view.position, view.facing, range, tuning.flashlightConeAngle);
+        const slot = Number(view.id.slice(1)) - 1;
+        measureLight(mesh, slot, view.position, view.facing, range, tuning.flashlightConeAngle);
         updateLight(mesh, view.position, view.facing, range, tuning.flashlightConeAngle);
         // Near the Creature your own light stutters, on your own screen only, so it never tells a
         // teammate your band.
@@ -1037,7 +1063,7 @@ export function createScene(
         (mesh.glow.material as ShaderMaterial).uniforms.lightColor.value.set(FLASHLIGHT.LIGHT_COLOR).multiplyScalar(brightness);
         if (VFX.lightPool) {
           POOL_UNIFORMS.flashLensY.value = view.position.y + hunterModel.lens.y;
-          updatePool(Number(view.id.slice(1)) - 1, view.position, view.facing, range, tuning.flashlightConeAngle, brightness);
+          updatePool(slot, view.position, view.facing, range, brightness);
         }
       }
     }
@@ -1076,11 +1102,12 @@ export function createScene(
       const grown = Math.min(entrance.scale, 1);
       pickup.shadow.visible = pickup.pose.visible && VFX.blobShadows;
       pickup.shadow.scale.set(BATTERY_LOOK.BATTERY_SHADOW_RADIUS * grown, 1, BATTERY_LOOK.BATTERY_SHADOW_RADIUS * grown);
-      pickup.halo.visible = pickup.pose.visible && VFX.batteryGlow;
+      const glowing = pickup.pose.visible && VFX.batteryGlow;
+      pickup.halo.visible = glowing && BATTERY_LIGHT.HALO_INTENSITY > 0;
       pickup.halo.scale.setScalar(BATTERY_LOOK.BATTERY_HALO_RADIUS * grown);
-      pickup.motes.visible = pickup.halo.visible;
+      pickup.motes.visible = glowing;
       pickup.motes.scale.setScalar(grown);
-      if (index < MAX_BATTERY_LIGHTS) BATTERY_LIGHT_UNIFORMS.batteryLights.value[index].z = pickup.halo.visible ? pulse * grown : 0;
+      if (index < MAX_BATTERY_LIGHTS) BATTERY_LIGHT_UNIFORMS.batteryLights.value[index].z = glowing ? pulse * grown : 0;
     }
 
     // A defeated Creature is gone for good: the exorcism has ended it, on every screen.
