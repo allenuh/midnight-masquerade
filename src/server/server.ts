@@ -82,13 +82,14 @@ export function createGameServer(catalog: MapCatalog = loadMapCatalog(), { log =
     client.socket.send(JSON.stringify(message));
   }
 
-  function broadcastRoom(room: Room, notice: RoomMessage['notice'] = null): void {
+  function broadcastRoom(room: Room): void {
     const guests = room.players.map((guest) => guest.look);
     const dummies = room.debug ? dummyLooks(guests) : []; // DEBUG-ROOM
     const looks = [...guests, ...spareLooks(guests, room.botCount), ...dummies];
     for (const [seat, player] of room.players.entries()) {
       send(player, {
-        type: 'room', code: room.code, players: room.players.length, host: room.host === player, seat, notice,
+        type: 'room', code: room.code, players: room.players.length, host: room.host === player, seat,
+        inRound: room.game.roundState !== 'lobby',
         maps: catalog.summaries, mapId: room.map.id, tuning: room.game.tuning,
         masks: looks.map((look) => look.mask), colours: looks.map((look) => look.colour),
         names: room.players.map((guest) => guest.name),
@@ -245,10 +246,11 @@ export function createGameServer(catalog: MapCatalog = loadMapCatalog(), { log =
   }
 
   // Disconnect policy, also used when a player leaves with the room's Leave button (the
-  // connection then stays open for the title screen). Host gone: the room closes and everyone else is told why (no
-  // host migration). Anyone else gone: the round (running or finished) is dropped and
-  // the rest wait in the lobby for the host to start again, with a notice if play was cut short.
-  // No grace period, reconnect, or takeover.
+  // connection then stays open for the title screen). During a round it goes on without them: their
+  // character stands where it is for the rest of it, and can still be caught, revived or burned. If
+  // they were the host, the next guest to have joined becomes it, as someone has to end the result
+  // screen. Outside a round, host gone: the room closes and everyone else is told why; anyone else
+  // gone: a finished round is dropped and the rest are back in the lobby. No reconnect or takeover.
   function leaveRoom(client: Client): void {
     const room = client.room;
     if (!room) return;
@@ -257,6 +259,15 @@ export function createGameServer(catalog: MapCatalog = loadMapCatalog(), { log =
     if (room.players.length === 0) {
       rooms.delete(room.code);
       logRoom(room, `${client.id} left; room closed`);
+      return;
+    }
+    if (room.game.roundState === 'reveal' || room.game.roundState === 'running') {
+      // Nothing more comes from them, so what they held when they left must not stay held.
+      expireInput(room.game, client.id);
+      const wasHost = room.host === client;
+      if (wasHost) room.host = room.players[0];
+      logRoom(room, `${client.id} left; the round goes on${wasHost ? `, host is now ${room.host.id}` : ''}`);
+      broadcastRoom(room);
       return;
     }
     if (room.host === client) {
@@ -269,10 +280,9 @@ export function createGameServer(catalog: MapCatalog = loadMapCatalog(), { log =
       }
       return;
     }
-    const inProgress = room.game.roundState === 'reveal' || room.game.roundState === 'running';
-    if (room.game.roundState !== 'lobby') abandonRound(room.game);
-    logRoom(room, `${client.id} left${inProgress ? '; round abandoned' : ''}`);
-    broadcastRoom(room, inProgress ? 'disconnected' : null);
+    if (room.game.roundState === 'ended') abandonRound(room.game);
+    logRoom(room, `${client.id} left`);
+    broadcastRoom(room);
   }
 
   function handleMessage(client: Client, message: unknown, now: number): void {

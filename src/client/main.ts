@@ -65,6 +65,7 @@ const creatureStateText = element('#creature-state');
 const teamText = element('#team');
 const statusText = element('#status');
 const startButton = element<HTMLButtonElement>('#start');
+const playAgainButtons = document.querySelectorAll<HTMLButtonElement>('.play-again');
 const debugPanel = element('#debug');
 const startControls = element('#start-controls');
 const menuRoom = element('#menu-room');
@@ -472,6 +473,8 @@ function start(
     }
     startButton.hidden = !room?.host;
     startButton.disabled = !connected || !room || (seated < MIN_PLAYERS && !debugRoom.active); // DEBUG-ROOM: the debugRoom check
+    // Those who left during the round may have left too few for another.
+    for (const button of playAgainButtons) button.disabled = startButton.disabled;
     debugRoom.update(createButton.disabled, startButton.hidden, room !== null); // DEBUG-ROOM
     startButton.textContent = !snapshot ? 'Begin the evening' : snapshot.roundState === 'ended' ? 'Play again' : 'Restart match';
 
@@ -507,11 +510,7 @@ function start(
     } else if (!snapshot) {
       statusText.textContent = !connected
         ? 'Connecting…'
-        : !room
-          ? (menuNotice ?? '')
-          : room.notice === 'disconnected'
-            ? `A player disconnected, so the round was ended.${seated < MIN_PLAYERS ? ' Waiting for players…' : ''}`
-            : '';
+        : room ? '' : menuNotice ?? '';
     }
     if (!snapshot) return;
     hud.update(snapshot, room?.tuning ?? DEFAULT_TUNING);
@@ -631,9 +630,12 @@ function start(
     }
     if (message.type === 'room') {
       room = message;
-      snapshot = null;
       menuNotice = null;
-      clearInput();
+      // Someone left a round that goes on: stay in it, keys held and all.
+      if (!message.inRound) {
+        snapshot = null;
+        clearInput();
+      }
       updateUi();
       return;
     }
@@ -759,7 +761,7 @@ function start(
     send(debugRoom.active ? debugRoom.startMessage() : { type: 'start' }); // DEBUG-ROOM: was send({ type: 'start' })
   }
   startButton.addEventListener('click', () => startRound(startButton));
-  for (const button of document.querySelectorAll<HTMLButtonElement>('.play-again')) {
+  for (const button of playAgainButtons) {
     button.addEventListener('click', () => startRound(button));
   }
   for (const button of document.querySelectorAll<HTMLButtonElement>('.to-lobby')) {

@@ -641,16 +641,32 @@ test('five players fill a room, receive private roles, move, see only permitted 
       expect(withCreature.length).toBeGreaterThan(0);
     }
 
-    // Disconnect policy: a guest closing mid-round sends everyone else back to the room.
+    // Disconnect policy: a guest closing mid-round leaves a body that stands still, and everyone
+    // else stays in the round, the keys they hold included.
     const leaver = hunters.find((hunter) => hunter !== host) ?? creature;
     const remaining = players.filter((player) => player !== leaver);
     const roundId = creature.network.latest()!.roundId;
+    const left = leaver.network.latest()!;
     await leaver.page.close();
+    for (const player of remaining) await expect.poll(() => player.network.room()?.inRound).toBe(true);
+    await host.page.waitForTimeout(1000);
     for (const player of remaining) {
-      await expect(player.page.locator('#status')).toHaveText('A player disconnected, so the round was ended.');
+      await expect(player.page.locator('#arena-container')).toBeVisible();
+      expect(player.network.latest()).toMatchObject({ roundId, roundState: 'running' });
+    }
+    if (left.role === 'hunter') {
+      const at = left.hunters.find((hunter) => hunter.id === left.self)!.position;
+      expect(host.network.teammate(left.self).position).toEqual(at);
+    }
+
+    // The round ends by the clock, and the host takes everyone to the lobby.
+    await host.page.keyboard.press('Backquote');
+    await host.page.getByRole('button', { name: 'End round (expire clock)' }).click();
+    await host.page.keyboard.press('Backquote');
+    await host.page.getByRole('button', { name: 'Back to the lobby' }).first().click();
+    for (const player of remaining) {
       await expect(player.page.locator('#players')).toHaveText(`${PLAYER_COUNT - 1} / ${PLAYER_COUNT}`);
       await expect(player.page.locator('#arena-container')).toBeHidden();
-      expect(player.network.room()?.notice).toBe('disconnected');
     }
     // Four are still enough to start.
     await expect(host.page.locator('#start')).toBeEnabled();
@@ -1175,12 +1191,42 @@ test('the host fills the seats with bots, a guest takes one\'s place, and the bo
     const start = host.network.latest()!.hunters;
     const bots = start.flatMap((hunter, index) => (/^Bot /.test(hunter.name) ? [index] : []));
     expect(bots.map((index) => start[index].name)).toEqual(['Bot 1', 'Bot 2']);
-    await expect(host.page.getByText('Bot 2', { exact: true }).first()).toBeVisible();
+    await expect(host.page.getByText('Bot 2', { exact: true }).filter({ visible: true }).first()).toBeVisible();
     // Nobody touches a key, and the bots set off.
     await expect.poll(() => bots.every((index) => {
       const { position } = host.network.latest()!.hunters[index];
       return Math.hypot(position.x - start[index].position.x, position.z - start[index].position.z) > 30;
     })).toBe(true);
+    expect(pageErrors).toEqual([]);
+  } finally {
+    await close();
+  }
+});
+
+test('the host leaves mid-round: the last player plays on as the host, and has too few for another round', async ({ browser }, testInfo) => {
+  const { players: [host, guest], pageErrors, close } = await openPlayers(browser, 2);
+  try {
+    const code = await createRoom(host);
+    await guest.page.goto(`/?room=${code}`);
+    await expect(host.page.locator('#players')).toHaveText(`2 / ${PLAYER_COUNT}`);
+    await host.page.locator('#start').click();
+    await expect.poll(() => guest.network.latest()?.roundState, { timeout: 20_000 }).toBe('running');
+    await host.page.close();
+    await expect.poll(() => guest.network.room()).toMatchObject({ inRound: true, host: true, players: 1 });
+    await guest.page.waitForTimeout(1000);
+    expect(guest.network.latest()!.roundState).toBe('running');
+    await expect(guest.page.locator('#arena-container')).toBeVisible();
+
+    await guest.page.keyboard.press('Backquote');
+    await guest.page.getByRole('button', { name: 'End round (expire clock)' }).click();
+    await guest.page.keyboard.press('Backquote');
+    await expect(guest.page.locator('#play-again')).toBeVisible();
+    await expect(guest.page.locator('#play-again')).toBeDisabled();
+    await guest.page.waitForTimeout(1500);
+    await testInfo.attach('result', { body: await guest.page.screenshot({ path: testInfo.outputPath('result.png') }), contentType: 'image/png' });
+    await guest.page.getByRole('button', { name: 'Back to the lobby' }).first().click();
+    await expect(guest.page.locator('#players')).toHaveText(`1 / ${PLAYER_COUNT}`);
+    await expect(guest.page.getByRole('button', { name: 'ADD BOT' })).toHaveCount(4);
     expect(pageErrors).toEqual([]);
   } finally {
     await close();

@@ -1872,6 +1872,11 @@ canvas {
   background: #f0c85e;
 }
 
+.play-again:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .to-lobby {
   min-height: 52px;
   padding: 10px 28px;
