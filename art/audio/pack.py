@@ -1,4 +1,4 @@
-"""Pack only the chosen takes into one cacheable Web Audio buffer. See README.md."""
+"""Pack the chosen effects into one bank and each music loop into its own file."""
 from pathlib import Path
 
 import numpy as np
@@ -16,6 +16,8 @@ TAKES = [
     (4, "a", "voice"), (4, "c", "role"), (4, "a", "vision"),
     (4, "a", "fear"), (4, "a", "team"), (4, "c", "condition"),
     (4, "c", "outcome"), (4, "a", "house"),
+    (5, "a", "button"), (5, "a", "invite"), (5, "b", "guests"),
+    (5, "b", "wardrobe"), (5, "c", "paper"), (5, "c", "doors"),
 ]
 # Overlap the fades of sustained sounds to prevent a dip on every repeat.
 OVERLAP = {"house/room": .65, "burn/flames": .32, "sprint/rush": .25,
@@ -28,7 +30,19 @@ def selected():
         paths = sorted((ROOT / f"round-{number:02}/{group}").glob(f"{letter}-*.wav"))
         assert paths, group
         for path in paths:
-            yield f"{group}/{path.stem[2:]}", path
+            key = f"{group}/{path.stem[2:]}"
+            # Woodblocks for press, Card stock for hover and back.
+            yield key, path.with_name("b-press.wav") if key == "button/press" else path
+
+
+def encode(target, tracks):
+    # Bound the native encoder's scratch space on Windows.
+    with sf.SoundFile(target, "w", RATE, 2, subtype="VORBIS", compression_level=.35) as stream:
+        for track in tracks:
+            for start in range(0, len(track), 4096):
+                stream.write(track[start:start+4096])
+    decoded, rate = sf.read(target)
+    assert len(decoded) == sum(map(len, tracks)) and rate == RATE and np.max(np.abs(decoded)) < 1
 
 
 def main():
@@ -52,15 +66,18 @@ def main():
     index.append("} as const;")
     index.append("export type Clip = keyof typeof clips;")
     target = CLIENT / 'assets/masquerade.ogg'
-    # Bound the native encoder's scratch space on Windows.
-    with sf.SoundFile(target, "w", RATE, 2, subtype="VORBIS", compression_level=.35) as stream:
-        for track in tracks:
-            for start in range(0, len(track), 4096):
-                stream.write(track[start:start+4096])
-    decoded, rate = sf.read(target)
-    assert len(decoded) == offset and rate == RATE and np.max(np.abs(decoded)) < 1
+    encode(target, tracks)
     (CLIENT / "sound-bank.ts").write_text("\n".join(index) + "\n", encoding="utf8")
     print(f"{len(tracks)//2} sounds, {target.stat().st_size:,} bytes")
+    music = CLIENT / "assets/music"
+    music.mkdir(exist_ok=True)
+    for screen in ("title", "lobby"):
+        for take in "abc":
+            audio, rate = sf.read(ROOT / f"round-05/{screen}/{take}-loop.wav")
+            assert rate == RATE
+            path = music / f"{screen}-{take}.ogg"
+            encode(path, [audio])
+            print(path.name, path.stat().st_size)
 
 
 if __name__ == "__main__":

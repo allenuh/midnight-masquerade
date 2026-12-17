@@ -87,6 +87,8 @@ export function createSoundEvents(mix: Mixer) {
   const reviving = new Set<HunterId>();
 
   function reset() {
+    // A lobby refresh must not interrupt a button or guest cue.
+    if (!previous) return;
     previous = null;
     strides.clear();
     reviving.clear();

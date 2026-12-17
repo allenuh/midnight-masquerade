@@ -15,7 +15,10 @@
   </head>
   <body>
     <div id="audio-controls" role="group" aria-label="Game audio">
-      <input id="audio-volume" type="range" min="0" max="100" value="65" aria-label="Game volume" />
+      <div class="audio-levels">
+        <label>Master <input id="audio-volume" type="range" min="0" max="100" value="65" aria-label="Game volume" /><span>65%</span></label>
+        <label>Music <input id="music-volume" type="range" min="0" max="100" value="62" aria-label="Music volume" /><span>62%</span></label>
+      </div>
       <button id="audio-toggle" type="button" aria-label="Mute game" aria-pressed="false">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path fill="currentColor" d="M2 9h4l6-5v16l-6-5H2z"/>

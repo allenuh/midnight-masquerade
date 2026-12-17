@@ -2388,20 +2388,48 @@ canvas {
 #audio-toggle[aria-pressed="true"] .waves,
 #audio-toggle[aria-pressed="false"] .silent { display: none; }
 
-#audio-volume {
+.audio-levels {
   width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+.audio-levels label {
+  display: grid;
+  grid-template-columns: 53px minmax(0, 1fr) 34px;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  font: bold 13px var(--typewriter);
+  color: var(--cream);
+}
+
+.audio-levels span {
+  color: var(--gold);
+  text-align: right;
+}
+
+.audio-levels input {
+  width: 100%;
   padding: 0;
   margin: 0;
   border: none;
-  opacity: 0;
   accent-color: var(--gold);
   cursor: pointer;
 }
 
-#audio-controls:is(:hover, :focus-within) #audio-volume {
-  width: 100px;
-  margin: 0 4px 0 14px;
-  opacity: 1;
+#audio-controls:is(:hover, :focus-within) .audio-levels {
+  width: min(218px, 100vw - 85px);
+  height: auto;
+  margin: 6px 4px 6px 14px;
+}
+
+#audio-controls #audio-toggle {
+  align-self: flex-end;
+}
+
+#audio-controls:is(:hover, :focus-within) #audio-toggle {
+  color: var(--cream);
 }
 
 /* ---------- Debug menu (debug-menu.ts): a translucent panel down the right, toggled with ` ---------- */

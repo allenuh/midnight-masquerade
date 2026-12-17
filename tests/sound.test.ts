@@ -3,10 +3,37 @@ import test from 'node:test';
 import { snapshotFor } from '../src/server/game.js';
 import { createFear } from '../src/client/fear.js';
 import { createSoundEvents } from '../src/client/sound-events.js';
+import { createMenuSounds } from '../src/client/menu-sounds.js';
+import { chooseTrack, type MusicScreen } from '../src/client/music.js';
 import type { Clip } from '../src/client/sound-bank.js';
-import type { CreatureSnapshot, HunterSnapshot } from '../src/shared/protocol.js';
+import type { CreatureSnapshot, HunterSnapshot, RoomMessage } from '../src/shared/protocol.js';
 import { DEFAULT_TUNING } from '../src/shared/tuning.js';
 import { TEST_WORLD, creatureId, hunterId, startedGame } from './helpers/game.js';
+
+test('menu music only changes on screen entry, guest sounds only follow membership changes', () => {
+  const tracks: (MusicScreen | null)[] = [];
+  const effects: Clip[] = [];
+  const update = createMenuSounds({
+    mix: { play: id => effects.push(id) },
+    showMusic: screen => tracks.push(screen),
+  });
+  const lobby = { code: 'ABCD', mapId: 'ballroom', players: 3 } as RoomMessage;
+  update(null, null);
+  update(lobby, null);
+  update({ ...lobby, names: ['Guest', 'Host', 'Nocturne'] }, null);
+  update({ ...lobby, players: 4 }, null);
+  update({ ...lobby, players: 5 }, null);
+  update({ ...lobby, players: 4 }, null);
+  update({ ...lobby, players: 4, mapId: 'manor' }, null);
+  update(lobby, 1);
+  update(lobby, 1);
+  update(lobby, null);
+  update(null, null);
+  assert.deepEqual(tracks, ['title', 'lobby', null, 'lobby', 'title']);
+  assert.deepEqual(effects, ['doors/enter', 'guests/join', 'guests/full', 'guests/leave',
+    'paper/map', 'doors/begin', 'doors/enter', 'doors/return']);
+  for (const track of ['a', 'b', 'c'] as const) assert.notEqual(chooseTrack(track), track);
+});
 
 function setup() {
   const game = startedGame();

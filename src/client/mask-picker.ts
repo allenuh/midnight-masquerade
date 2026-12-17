@@ -49,7 +49,10 @@ const TILE_COLOURS: Record<MaskId, readonly [string, string, string, string, str
 const TILE_COLOUR_NAMES = ['--tile', '--tile-shape', '--tile-edge', '--taken-tile', '--taken-shape', '--taken-edge'];
 
 // `fetchMask` starts loading a mask's model, ahead of it being chosen.
-export function createMaskPicker(preview: MaskPreview, fetchMask: (mask: MaskId) => void, onWear: (look: Look) => void) {
+export function createMaskPicker(
+  preview: MaskPreview, fetchMask: (mask: MaskId) => void, onWear: (look: Look) => void,
+  play: (sound: 'wardrobe/open' | 'wardrobe/mask' | 'wardrobe/colour' | 'wardrobe/wear' | 'button/back') => void,
+) {
   const picker = element('#mask-picker');
   const card = element('.picker-card');
   const closeButton = element<HTMLButtonElement>('#picker-close');
@@ -92,6 +95,7 @@ export function createMaskPicker(preview: MaskPreview, fetchMask: (mask: MaskId)
     tag.className = 'picker-tag';
     tile.append(pattern, image, tag);
     tile.addEventListener('click', () => {
+      if (selected !== mask) play('wardrobe/mask');
       selected = mask;
       draw();
     });
@@ -101,6 +105,7 @@ export function createMaskPicker(preview: MaskPreview, fetchMask: (mask: MaskId)
   }));
 
   const seals = createSeals(sealRow, (chosen) => {
+    if (colour !== chosen) play('wardrobe/colour');
     colour = chosen;
     draw();
   });
@@ -178,9 +183,14 @@ export function createMaskPicker(preview: MaskPreview, fetchMask: (mask: MaskId)
     opener = null;
   }
 
-  closeButton.addEventListener('click', close);
+  function cancel(): void {
+    if (!picker.hidden && !picker.classList.contains('leaving')) play('button/back');
+    close();
+  }
+  closeButton.addEventListener('click', cancel);
   wearButton.addEventListener('click', () => {
     if (wearButton.disabled) return;
+    play('wardrobe/wear');
     onWear({ mask: selected, colour });
     // The picker stays open: the room message that answers turns the button to SELECTED and disables
     // it, so focus moves to the mask's tile first (Escape and Tab need it inside the card).
@@ -192,13 +202,13 @@ export function createMaskPicker(preview: MaskPreview, fetchMask: (mask: MaskId)
     pressedRoom = event.target === picker;
   });
   picker.addEventListener('click', (event) => {
-    if (event.target === picker && pressedRoom) close();
+    if (event.target === picker && pressedRoom) cancel();
   });
   // Escape closes; Tab stays inside the card while it is open.
   picker.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') {
       event.preventDefault();
-      close();
+      cancel();
     } else if (event.key === 'Tab') {
       const focusable = [...card.querySelectorAll<HTMLElement>('button:not(:disabled), [tabindex="0"]')];
       const first = focusable[0];
@@ -218,6 +228,7 @@ export function createMaskPicker(preview: MaskPreview, fetchMask: (mask: MaskId)
       return !picker.hidden && !picker.classList.contains('leaving');
     },
     show(room: RoomMessage): void {
+      play('wardrobe/open');
       readRoom(room);
       selected = worn;
       colour = mine;

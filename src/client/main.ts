@@ -1,6 +1,7 @@
 import type { Object3D, WebGLRenderer } from 'three';
 import { flashlightStage } from '../shared/flashlight.js';
 import { createMixer } from './audio.js';
+import { bindMenuButtons, createMenuSounds } from './menu-sounds.js';
 import { createSoundEvents } from './sound-events.js';
 import { FEAR_TIMING } from './fear.js';
 import { GAMEPLAY } from '../shared/gameplay-config.js';
@@ -30,8 +31,10 @@ import { debugRoom } from './debug-room.js'; // DEBUG-ROOM
 import { mountDebugMenu } from './debug-menu.js'; // DEBUG-MENU
 
 const element = <T extends HTMLElement = HTMLElement>(selector: string): T => document.querySelector<T>(selector)!;
-const audio = createMixer(element<HTMLButtonElement>('#audio-toggle'), element<HTMLInputElement>('#audio-volume'));
+const audio = createMixer(element('#audio-toggle'), element('#audio-volume'), element('#music-volume'));
 const sounds = createSoundEvents(audio.mix);
+const menuSounds = createMenuSounds(audio);
+bindMenuButtons(audio.mix);
 const canvas = element<HTMLCanvasElement>('#arena');
 const container = element('#arena-container');
 const arenaView = element('#arena-view');
@@ -217,11 +220,12 @@ function start(
     saveMask(mask);
     saveColour(colour);
     send({ type: 'look', mask, colour });
-  });
+  }, sound => audio.mix.play(sound, .81));
   // A new name, likewise. It shows at once; the room message that answers says the same. One still being
   // typed when the round starts is dropped.
   const nameField = createNameField((name) => {
     if (!room || snapshot) return;
+    audio.mix.play('paper/name', .74);
     saveName(name);
     send({ type: 'name', name });
     nameField.show(name, room.seat);
@@ -399,6 +403,7 @@ function start(
   // The whole page is derived from the connection, the room, and the latest snapshot.
   function updateUi(): void {
     if (!snapshot) sounds.reset();
+    menuSounds(room, snapshot?.roundId ?? null);
     if (snapshot?.roundState !== 'ended') gazetteOpen = false;
     const screen = screenOf();
     shownScreen ??= screen;
@@ -593,6 +598,7 @@ function start(
         snapshot = null;
         clearInput();
       } else {
+        audio.mix.play('invite/error', .83);
         menuNotice = message.reason === 'full' ? 'That room is full.' : 'No room has that code.';
       }
       transition.uncover();
@@ -689,6 +695,7 @@ function start(
   });
 
   createButton.addEventListener('click', () => send({ type: 'create', mask: savedMask(), colour: savedColour(), name: savedName() }));
+  codeInput.addEventListener('input', () => audio.mix.play('invite/type', .84));
   joinForm.addEventListener('submit', (event) => {
     event.preventDefault();
     joinRoom(codeInput.value);
@@ -749,6 +756,7 @@ function start(
   for (const [selector, open] of [['#read-gazette', true], ['#close-gazette', false]] as const) {
     element<HTMLButtonElement>(selector).addEventListener('click', (event) => {
       (event.currentTarget as HTMLButtonElement).blur();
+      audio.mix.play('paper/page', .69);
       gazetteOpen = open;
       updateUi();
     });
@@ -763,6 +771,7 @@ function start(
     };
     if (!navigator.clipboard) return shown();
     navigator.clipboard.writeText(inviteLink.value).then(() => {
+      audio.mix.play('invite/copy', .81);
       copyLinkButton.textContent = 'Copied';
       window.setTimeout(() => { copyLinkButton.textContent = 'Copy invitation link'; }, 1500);
     }, shown);

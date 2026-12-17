@@ -1,7 +1,7 @@
 # Midnight Masquerade sound studies
 
-The game plays 63 clips from the 20 picks below. Only the packed bank is
-served. The other takes are retained here for auditioning.
+The game uses 63 gameplay clips, 19 menu effects and six music loops.
+The other takes are retained here for auditioning.
 
 | Study | Selected takes |
 | --- | --- |
@@ -10,16 +10,19 @@ served. The other takes are retained here for auditioning.
 | Round 02 | Falling keys A, Starfall A, Spectral dash C, Porcelain A, Ghost fire C, First light A |
 | Round 03 | Dress shoes A, Clock tower A, Porcelain rain C |
 | Round 04 | Bell tower C, Last laugh A, Paper veil A, Cold rush A, Fallen keys A, Fine cracks C, Music box C, Empty hall A |
+| Round 05 | Card stock A for hover and back, Woodblocks B for press, Typewriter A, Door knocks B, Carved oak B, Silver nib C, Cold breath C, all six music loops |
 
 Run `python -B art/audio/pack.py` with NumPy and SoundFile 0.13.1 to
-rebuild `src/client/assets/masquerade.ogg` and `src/client/sound-bank.ts`
-together. This is only needed after editing a selection or its source WAV.
-Looping clips have overlapping ends. The index stores seconds so browsers
-can decode the bank at the device sample rate.
+rebuild `src/client/assets/masquerade.ogg`, `src/client/sound-bank.ts` and
+the individual tracks in `src/client/assets/music/` together. This is only
+needed after editing a selection or its source WAV. Looping effects have
+overlapping ends. The index stores seconds so browsers can decode the bank
+at the device sample rate.
 
 The speaker in the lower right mutes the mix. Hover or focus it to adjust
-the volume. The browser remembers both settings. The first interaction
-unlocks Web Audio. Background tabs stop playback.
+the master and music levels. The browser remembers both settings. Music
+defaults to 62% of the master level. If the browser blocks autoplay, the
+first click or key press unlocks Web Audio. Background tabs go silent.
 
 ## Selected flashlight
 
@@ -146,7 +149,37 @@ seven groups of signals, three switch clicks and the new Last laugh.
 - All 36 Round 03 footstep files already include the 10 dB reduction.
   Preserve this level when importing them.
 
-## Rendering
+## Round 05 · Menu and lobby
+
+Run `python -B art/audio/render_lobby.py` to regenerate the 63 original
+WAV files in `round-05/`. The selected mask, stationery and transition
+effects have quieter air, paper and breath layers than the initial previews.
+
+| Group | A | B | C |
+| --- | --- | --- | --- |
+| Title music | Velvet Waltz | Crooked Swing | Glass Chapel |
+| Lobby music | Last Dance | Side Table | Pale Lanterns |
+| Buttons | Card stock | Woodblocks | Crystal |
+| Invitation | Typewriter | Keycaps | Glass keys |
+| Guest list | Place cards | Door knocks | Handbells |
+| Mask picker | Papier-mâché | Carved oak | Porcelain |
+| Stationery | Quill | Rubber stamp | Silver nib |
+| Transitions | Paper fan | Stage door | Cold breath |
+
+Each music file loops from the last sample back to the first. Sustained
+notes and room reflections wrap across the bar line. Entering the title or
+lobby picks a track from that screen's three options, excluding its last
+choice during this visit. Only the selected song is fetched. Edits to the
+guest list, house, name or appearance keep it playing. Music fades out
+as the round starts.
+
+The effects cover hover, press and cancel, entering an invitation code,
+copying a link, rejected invitations, guest arrivals and departures, a
+full room, opening the mask picker, trying a mask or colour, wearing it,
+saving a name, changing the house, turning a Gazette page, entering and
+leaving the room, and beginning the evening.
+
+## Rendering the gameplay studies
 
 From the repository root, use Python with NumPy and SciPy installed.
 
