@@ -252,13 +252,39 @@ test('input flooding does not advance simulation or increase one tick of movemen
   closeTo(game.hunters[0].position.z, start.z);
 });
 
+test('a round runs with any party from two to five: one Creature, the rest Hunters', () => {
+  for (let count = 2; count <= PLAYERS.length; count++) {
+    const party = PLAYERS.slice(0, count);
+    const creatures = new Set<string>();
+    for (let attempt = 0; attempt < 200; attempt++) {
+      const game = createGame(TEST_WORLD);
+      startRound(game, party);
+      creatures.add(game.creature!.player);
+      assert.deepEqual(game.hunters.map((hunter) => hunter.id), ['H1', 'H2', 'H3', 'H4'].slice(0, count - 1));
+      assert.deepEqual([game.creature!.player, ...game.hunters.map((hunter) => hunter.player)].sort(), party);
+    }
+    assert.deepEqual([...creatures].sort(), party, 'anyone in the party may be the Creature');
+  }
+
+  // Alone against the Creature, the only Hunter is also the last: one catch ends the round.
+  const game = createGame(TEST_WORLD);
+  startRound(game, PLAYERS.slice(0, 2));
+  while (game.roundState === 'reveal') stepGame(game);
+  game.creature!.position = { ...game.hunters[0].position };
+  for (let tick = 0; tick < 300 && game.roundState === 'running'; tick++) stepGame(game);
+  assert.equal(game.roundState, 'ended');
+  assert.equal(game.result, 'caught');
+  for (const player of PLAYERS.slice(0, 2)) assert.equal(snapshotFor(game, player).hunters.length, 1);
+});
+
 test('starting, abandoning, and restarting rounds preserve the primitive round rules', () => {
   const game = createGame(TEST_WORLD);
   assert.equal(game.roundState, 'lobby');
   assert.equal(game.hunters.length, 0);
   assert.ok(game.creature === null);
-  assert.throws(() => startRound(game, PLAYERS.slice(0, 4)), /exactly 5 distinct players/);
-  assert.throws(() => startRound(game, [...PLAYERS.slice(0, 4), 'p1']), /exactly 5 distinct players/);
+  assert.throws(() => startRound(game, PLAYERS.slice(0, 1)), /2 to 5 distinct players/);
+  assert.throws(() => startRound(game, [...PLAYERS, 'p6']), /2 to 5 distinct players/);
+  assert.throws(() => startRound(game, [...PLAYERS.slice(0, 4), 'p1']), /2 to 5 distinct players/);
   assert.equal(game.roundState, 'lobby');
 
   startRound(game, PLAYERS);

@@ -33,7 +33,7 @@ export type ClientMessage =
   | { type: 'look'; mask: MaskId; colour: ColourId }
   // In the lobby only: go by this name, or by the seat's ("Guest 2") if it is empty.
   | { type: 'name'; name: string }
-  // Host only: starts a round (or restarts the current one) once the room is full.
+  // Host only: starts a round (or restarts the current one) once enough players are in the room.
   | { type: 'start' }
   // Host only, and only between rounds: switch the room to another catalogued map.
   | { type: 'selectMap'; id: string }
@@ -113,7 +113,7 @@ export type RoomMessage = {
 // its scene from this and nothing else: it bundles no map of its own.
 export type MapMessage = { type: 'map'; map: GameMap };
 
-export type ErrorMessage = { type: 'error'; reason: 'not-found' | 'full' | 'host-left' };
+export type ErrorMessage = { type: 'error'; reason: 'not-found' | 'full' | 'started' | 'host-left' };
 
 // A finished round's tallies for the result screen, the same for every player. Seconds are to a
 // tenth. `caught` counts every tag (a Hunter revived and caught again counts twice), `lit` is the

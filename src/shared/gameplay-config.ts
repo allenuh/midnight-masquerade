@@ -3,8 +3,9 @@
 // geometry does not live here either: the arena's size, its walls, and the points where
 // batteries may spawn all come from the loaded map file (see src/shared/map/).
 export const GAMEPLAY = {
-  // A round is exactly one Creature plus this many Hunters; a room holds hunters + 1 players.
-  players: { hunters: 4 },
+  // A round is one Creature plus up to this many Hunters; a room holds hunters + 1 players, and
+  // the host can start with `minimum` of them.
+  players: { hunters: 4, minimum: 2 },
   // Seconds each client shows its private role before the round starts running.
   roleRevealSeconds: 3,
   // The match clock starts when the reveal ends. Reaching zero is a Creature victory;

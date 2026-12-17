@@ -34,7 +34,7 @@ gameServer.server.listen(port, host, () => {
   const localHost = host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host;
   console.log(`Prototype 4 — Resource Game (${production ? 'playtest build' : 'development'}): http://${localHost}:${port}`);
   console.log(`Listening on ${host}:${port}. Maps: ${catalog.entries.map((entry) => `${entry.id}${entry === catalog.default ? ' (default)' : ''}`).join(', ')}`);
-  console.log('Open five browser clients. Create a room in one, join its code from the other four, then start.');
+  console.log('Open two to five browser clients. Create a room in one, join its code from the others, then start.');
   // The tunnel is not part of the game: it only forwards a public HTTPS origin to this port.
   if (production) console.log(`To play over the internet, in another terminal: cloudflared tunnel --url http://localhost:${port}`);
 });

@@ -9,7 +9,7 @@ import { isMaskId } from '../shared/masks.js';
 import { cleanName } from '../shared/names.js';
 import type { RoomMessage, ServerMessage } from '../shared/protocol.js';
 import {
-  PLAYER_COUNT, STEP_SECONDS, abandonRound, createGame, expireInput,
+  MIN_PLAYERS, PLAYER_COUNT, STEP_SECONDS, abandonRound, createGame, expireInput,
   hunterProximity, reviveTicks, secondsToTicks, setInput, snapshotFor, startRound, stepGame, type Game,
 } from './game.js';
 import { loadMapCatalog, type MapCatalog, type MapEntry } from './maps.js';
@@ -211,9 +211,14 @@ export function createGameServer(catalog: MapCatalog = loadMapCatalog(), { log =
       send(client, { type: 'error', reason: 'not-found' });
       return;
     }
-    // A room in a round always holds every player, so it is simply full.
     if (room.players.length >= PLAYER_COUNT) {
       send(client, { type: 'error', reason: 'full' });
+      return;
+    }
+    // A round may leave seats empty, but nobody takes one until it is over and the room is back in
+    // the lobby: a player without a role in the round has no snapshot.
+    if (room.game.roundState !== 'lobby') {
+      send(client, { type: 'error', reason: 'started' });
       return;
     }
     client.look = chooseLook(wanted, room.players.length, room.players.map((player) => player.look));
@@ -228,7 +233,7 @@ export function createGameServer(catalog: MapCatalog = loadMapCatalog(), { log =
   // Disconnect policy, also used when a player leaves with the room's Leave button (the
   // connection then stays open for the title screen). Host gone: the room closes and everyone else is told why (no
   // host migration). Anyone else gone: the round (running or finished) is dropped and
-  // the rest wait in the lobby for a fifth player, with a notice if play was cut short.
+  // the rest wait in the lobby for the host to start again, with a notice if play was cut short.
   // No grace period, reconnect, or takeover.
   function leaveRoom(client: Client): void {
     const room = client.room;
@@ -292,7 +297,7 @@ export function createGameServer(catalog: MapCatalog = loadMapCatalog(), { log =
       tuneRoom(room, fields.tuning);
     } else if (
       fields.type === 'start' && keys.length === 1 && room && room.host === client &&
-      room.players.length === PLAYER_COUNT && now - room.lastStart >= 500
+      room.players.length >= MIN_PLAYERS && now - room.lastStart >= 500
     ) {
       // Starting again during or after a round is the testing reset: new spawns, new roles.
       room.lastStart = now;

@@ -169,6 +169,39 @@ async function fillRoom(connect: () => Promise<Peer>) {
   return { host, guests, code, players: [host, ...guests] };
 }
 
+test('two players are enough to start, one is not, and nobody joins once it has started', { timeout: 30_000 }, async (t) => {
+  const { connect } = await startServer(t);
+  const host = await connect();
+  host.send({ type: 'create' });
+  const { code } = await host.waitFor((message) => message.type === 'room');
+  const alone = host.messages.length;
+  host.send({ type: 'start' });
+  await sleep(300);
+  assert.equal(host.messages.length, alone, 'a host alone cannot start');
+
+  const guest = await connect();
+  guest.send({ type: 'join', code });
+  await host.waitFor((message) => message.type === 'room' && message.players === 2);
+  host.send({ type: 'start' });
+  const reveals = await Promise.all([host, guest].map((peer) => peer.waitFor((message) => message.type === 'snapshot')));
+  assert.deepEqual(reveals.map((message) => message.role).sort(), ['creature', 'hunter']);
+  for (const reveal of reveals) assert.equal(reveal.hunters!.length, 1);
+
+  // There are free seats, but a latecomer waits for the lobby, and the round goes on without them.
+  const late = await connect();
+  late.send({ type: 'join', code });
+  assert.deepEqual(await late.waitFor((message) => message.type === 'error'), { type: 'error', reason: 'started' });
+  await Promise.all([host, guest].map((peer) => peer.waitFor((message) => message.roundState === 'running')));
+
+  // The guest leaves: the round is dropped, and the latecomer can take the seat and play.
+  guest.send({ type: 'leave' });
+  await host.waitFor((message) => message.type === 'room' && message.notice === 'disconnected');
+  late.send({ type: 'join', code });
+  await host.waitFor((message) => message.type === 'room' && message.players === 2 && message.masks!.length === 2, host.messages.length - 1);
+  host.send({ type: 'start' });
+  await late.waitFor((message) => message.roundState === 'running', 0, 10_000);
+});
+
 test('real sockets run the room flow: codes, joins, private roles, hidden payloads, downing, and disconnects', { timeout: 60_000 }, async (t) => {
   const { connect } = await startServer(t);
 
@@ -204,12 +237,6 @@ test('real sockets run the room flow: codes, joins, private roles, hidden payloa
   // `seat` is each member's own place in the join order.
   assert.deepEqual(roomOf(await second.waitFor((message) => message.type === 'room')), { type: 'room', code, players: 2, host: false, seat: 1, notice: null, mapId: 'test-arena', masks: ['hare_a', 'fox_a'], colours: ['yellow', 'orange'], names: ['', ''] });
   assert.deepEqual(roomOf(await host.waitFor((message) => message.type === 'room' && message.players === 2)), { type: 'room', code, players: 2, host: true, seat: 0, notice: null, mapId: 'test-arena', masks: ['hare_a', 'fox_a'], colours: ['yellow', 'orange'], names: ['', ''] });
-
-  // Starting needs a full room: nothing happens with two players.
-  const earlyStart = host.messages.length;
-  host.send({ type: 'start' });
-  await sleep(300);
-  assert.equal(host.messages.length, earlyStart);
 
   const guests = [second];
   for (let count = 3; count <= PLAYER_COUNT; count++) {

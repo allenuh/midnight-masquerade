@@ -78,6 +78,7 @@ const tuningBody = element<HTMLTableSectionElement>('#tuning-table tbody');
 const tuningReset = element<HTMLButtonElement>('#tuning-reset');
 
 const PLAYER_COUNT = GAMEPLAY.players.hunters + 1;
+const MIN_PLAYERS = GAMEPLAY.players.minimum;
 // The designed sizes the screens and the HUD are laid out at (style.css), before scaling.
 const STAGE = { width: 1440, height: 900 };
 const HUD_WIDTH = 1440;
@@ -460,12 +461,12 @@ function start(
     if (room && !inRound) {
       // The count and the empty rows say who is still to come; the guests who cannot start wait.
       playersText.textContent = `${room.players} / ${PLAYER_COUNT}`;
-      waitingText.textContent = room.players === PLAYER_COUNT && !room.host ? 'WAITING FOR THE HOST' : '';
+      waitingText.textContent = room.players >= MIN_PLAYERS && !room.host ? 'WAITING FOR THE HOST' : '';
       // DEBUG-ROOM
       if (debugRoom.active) waitingText.textContent = 'TEST LOBBY';
     }
     startButton.hidden = !room?.host;
-    startButton.disabled = !connected || !room || (room.players < PLAYER_COUNT && !debugRoom.active); // DEBUG-ROOM: the debugRoom check
+    startButton.disabled = !connected || !room || (room.players < MIN_PLAYERS && !debugRoom.active); // DEBUG-ROOM: the debugRoom check
     debugRoom.update(createButton.disabled, startButton.hidden, room !== null); // DEBUG-ROOM
     startButton.textContent = !snapshot ? 'Begin the evening' : snapshot.roundState === 'ended' ? 'Play again' : 'Restart match';
 
@@ -504,7 +505,7 @@ function start(
         : !room
           ? (menuNotice ?? '')
           : room.notice === 'disconnected'
-            ? 'A player disconnected, so the round was ended. Waiting for players…'
+            ? `A player disconnected, so the round was ended.${room.players < MIN_PLAYERS ? ' Waiting for players…' : ''}`
             : '';
     }
     if (!snapshot) return;
@@ -607,7 +608,8 @@ function start(
         clearInput();
       } else {
         audio.mix.play('invite/error', .83);
-        menuNotice = message.reason === 'full' ? 'That room is full.' : 'No room has that code.';
+        menuNotice = message.reason === 'full' ? 'That room is full.'
+          : message.reason === 'started' ? 'That game has already started.' : 'No room has that code.';
       }
       transition.uncover();
       updateUi();

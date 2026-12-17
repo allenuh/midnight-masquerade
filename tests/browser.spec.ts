@@ -647,12 +647,13 @@ test('five players fill a room, receive private roles, move, see only permitted 
     const roundId = creature.network.latest()!.roundId;
     await leaver.page.close();
     for (const player of remaining) {
-      await expect(player.page.locator('#status')).toHaveText('A player disconnected, so the round was ended. Waiting for players…');
+      await expect(player.page.locator('#status')).toHaveText('A player disconnected, so the round was ended.');
       await expect(player.page.locator('#players')).toHaveText(`${PLAYER_COUNT - 1} / ${PLAYER_COUNT}`);
       await expect(player.page.locator('#arena-container')).toBeHidden();
       expect(player.network.room()?.notice).toBe('disconnected');
     }
-    await expect(host.page.locator('#start')).toBeDisabled();
+    // Four are still enough to start.
+    await expect(host.page.locator('#start')).toBeEnabled();
 
     // A replacement joins and the host starts a fresh round with new roles.
     const replacement = await browser.newPage();

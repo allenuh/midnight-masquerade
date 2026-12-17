@@ -354,6 +354,8 @@ export function createHud() {
       }
       const self = snapshot.role === 'hunter' ? snapshot.self : null;
 
+      // A smaller party leaves the last cards unused.
+      for (const [id, { card }] of cards) card.hidden = !snapshot.hunters.some((hunter) => hunter.id === id);
       for (const hunter of snapshot.hunters) {
         const { card, name, state, bar, fill, icon } = cards.get(hunter.id)!;
         const percent = Math.floor(hunter.revive * 100);
