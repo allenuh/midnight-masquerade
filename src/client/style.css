@@ -2374,6 +2374,18 @@ canvas {
   font-family: var(--typewriter);
 }
 
+#audio-hint {
+  position: absolute;
+  right: 76px;
+  top: 25px;
+  white-space: nowrap;
+  padding: 5px 10px;
+  background: var(--ink);
+  color: var(--gold);
+  font-weight: bold;
+  pointer-events: none;
+}
+
 .volume[data-kind='sounds'] {
   --wax-base: #198186;
   --wax-edge: #004d50;

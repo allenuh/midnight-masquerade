@@ -37,12 +37,16 @@ export function createVolumeControl(root: HTMLElement) {
   const volumes = { music: savedVolume('music'), sounds: savedVolume('sounds') };
   const control = {
     level: (kind: VolumeKind): number => volumes[kind].level,
+    autoplayBlocked(blocked: boolean) {
+      find<HTMLElement>('#audio-hint').hidden = !blocked || toggle.disabled;
+    },
     // Set by the mixer: a level moved, and a level was settled on.
     onChange: (): void => {},
     onSet: (_kind: VolumeKind): void => {},
     unavailable(): void {
       open(false);
       toggle.disabled = true;
+      control.autoplayBlocked(false);
       toggle.title = 'Sound unavailable';
       root.classList.add('silent');
     },

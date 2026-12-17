@@ -21,6 +21,10 @@ export function createMixer(volume: VolumeControl) {
   let effects: GainNode;
   let music: ReturnType<typeof createMusic> | undefined;
   let musicScreen: MusicScreen | null = null;
+  let revealed = false;
+  function updateHint() {
+    volume.autoplayBlocked(revealed && !!musicScreen && volume.level('music') > 0 && context?.state === 'suspended');
+  }
   let bank: AudioBuffer | undefined;
   const loops = new Map<string, Voice>();
   const shots = new Set<Voice>();
@@ -29,6 +33,7 @@ export function createMixer(volume: VolumeControl) {
   volume.onChange = () => {
     if (context) effects.gain.setTargetAtTime(gain('sounds'), context.currentTime, .012);
     music?.setVolume(gain('music'));
+    updateHint();
   };
   // Let go of the sounds' volume and hear one at it.
   volume.onSet = kind => { if (kind === 'sounds') mix.play('button/press', .86); };
@@ -53,7 +58,8 @@ export function createMixer(volume: VolumeControl) {
         limiter.connect(effects).connect(context.destination);
         music = createMusic(context, context.destination);
         music.setVolume(gain('music'));
-        music.show(musicScreen);
+        context.onstatechange = updateHint;
+        if (revealed) music.show(musicScreen);
         const ctx = context;
         void bytes.then(async data => {
           if (data && ctx.state !== 'closed') bank = await ctx.decodeAudioData(data);
@@ -61,7 +67,7 @@ export function createMixer(volume: VolumeControl) {
         output = limiter;
       } catch { volume.unavailable(); return; }
     }
-    if (event && context.state === 'suspended') void context.resume().catch(() => {});
+    if ((revealed || event) && context.state === 'suspended') void context.resume().catch(updateHint);
   }
   let output: AudioNode;
   // Decode while the opening cover is up. Browsers that block autoplay will
@@ -154,14 +160,22 @@ export function createMixer(volume: VolumeControl) {
   };
   function visibility() {
     if (document.hidden) mix.reset();
+    else if (revealed) unlock();
     music?.sync();
   }
   document.addEventListener('visibilitychange', visibility);
   return {
     mix,
+    reveal() {
+      revealed = true;
+      unlock();
+      music?.show(musicScreen);
+      updateHint();
+    },
     showMusic(screen: MusicScreen | null) {
       musicScreen = screen;
-      music?.show(screen);
+      if (revealed) music?.show(screen);
+      updateHint();
     },
     ready: () => !!bank && context?.state === 'running' && !document.hidden && volume.level('sounds') > 0,
     dispose() {

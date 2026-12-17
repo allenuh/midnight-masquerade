@@ -1227,6 +1227,54 @@ async function observeAudio(page: Page) {
   };
 }
 
+test('opening music follows the destination screen before any interaction', async ({ page, context }) => {
+  async function check(tab: Page, url: string, screen: string) {
+    const { music } = await observeAudio(tab);
+    const songs: string[] = [];
+    tab.on('request', request => {
+      if (request.resourceType() === 'fetch' && request.url().includes('/music/')) songs.push(request.url());
+    });
+    await tab.goto(url);
+    await expect(tab.locator('#' + screen + '-screen')).toBeVisible();
+    await expect(tab.locator('#transition')).toBeHidden();
+    await expect.poll(() => songs.length).toBe(1);
+    expect(songs[0]).toContain(screen === 'room' ? '/lobby-' : '/title-');
+    const hint = tab.locator('#audio-hint');
+    if (await hint.isVisible()) await tab.keyboard.press('Shift');
+    await expect.poll(music).toBe(1);
+    await expect(hint).toBeHidden();
+  }
+  const network = observeGame(page);
+  await check(page, '/', 'title');
+  await page.locator('#create').click();
+  await expect(page.locator('#room-screen')).toBeVisible();
+  await check(await context.newPage(), '/?room=' + network.room()!.code, 'room');
+});
+
+test('a suspended audio context offers sound on the first gesture', async ({ page }) => {
+  const { music } = await observeAudio(page);
+  await page.addInitScript(() => {
+    // Automated browsers can allow autoplay unconditionally. Simulate a policy
+    // that holds resume until a user gesture, keeping the real decoder and graph.
+    let allowed = false;
+    window.addEventListener('pointerdown', () => { allowed = true; }, true);
+    window.AudioContext = class extends AudioContext {
+      constructor(options?: AudioContextOptions) {
+        super(options);
+        void this.suspend();
+      }
+      resume() { return allowed ? super.resume() : new Promise<void>(() => {}); }
+    };
+  });
+  await page.goto('/');
+  await expect(page.locator('#transition')).toBeHidden();
+  await expect(page.locator('#audio-hint')).toBeVisible();
+  expect(await music()).toBe(0);
+  await page.locator('#code').click();
+  await expect.poll(music).toBe(1);
+  await expect(page.locator('#audio-hint')).toBeHidden();
+});
+
 test('menu audio changes songs on entry and preserves the lobby track through edits', async ({ page }) => {
   const { count, music } = await observeAudio(page);
   const songs: string[] = [];

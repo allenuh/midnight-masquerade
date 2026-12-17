@@ -35,6 +35,7 @@ const element = <T extends HTMLElement = HTMLElement>(selector: string): T => do
 const audio = createMixer(createVolumeControl(element('#audio-controls')));
 const sounds = createSoundEvents(audio.mix);
 const menuSounds = createMenuSounds(audio);
+const invitation = new URLSearchParams(location.search).get('room')?.trim().toUpperCase();
 bindMenuButtons(audio.mix);
 const canvas = element<HTMLCanvasElement>('#arena');
 const container = element('#arena-container');
@@ -113,7 +114,10 @@ const gameIsReady = new Promise<void>((resolve) => { gameReady = resolve; });
 Promise.race([
   Promise.all([Promise.race([document.fonts.ready, wait(1500)]), gameIsReady]),
   wait(COVER_LIMIT_MS),
-]).then(() => transition.reveal());
+]).then(() => {
+  transition.reveal();
+  audio.reveal();
+});
 
 function start(
   hunterModel: HunterModel, creatureModel: CreatureModel, batteryModel: BatteryModel, surfaceTextures: SurfaceTextures,
@@ -179,6 +183,7 @@ function start(
   // The last room message (membership, host flag) and the last round snapshot, if a
   // round exists. A room message replaces the snapshot: it means there is no round.
   let room: RoomMessage | null = null;
+  let joiningByLink = Boolean(invitation);
   let snapshot: Snapshot | null = null;
   let menuNotice: string | null = null;
   let closedReason: string | null = null;
@@ -404,7 +409,9 @@ function start(
   // The whole page is derived from the connection, the room, and the latest snapshot.
   function updateUi(): void {
     if (!snapshot) sounds.reset();
-    menuSounds(room, snapshot?.roundId ?? null);
+    // An invitation briefly draws the title while the server assigns a seat.
+    // Wait for the answer so we never start the title song on the way into a lobby.
+    if (!joiningByLink || closedReason) menuSounds(room, snapshot?.roundId ?? null);
     if (snapshot?.roundState !== 'ended') gazetteOpen = false;
     const screen = screenOf();
     shownScreen ??= screen;
@@ -582,16 +589,16 @@ function start(
 
   socket.addEventListener('open', () => {
     // A code in the URL is just a typed code: prefill it and join.
-    const code = new URLSearchParams(location.search).get('room');
-    if (code) {
-      codeInput.value = code.trim().toUpperCase();
-      joinRoom(code);
+    if (invitation) {
+      codeInput.value = invitation;
+      joinRoom(invitation);
     }
     updateUi();
   });
 
   socket.addEventListener('message', (event: MessageEvent<string>) => {
     const message = JSON.parse(event.data) as ServerMessage;
+    if (message.type !== 'map') joiningByLink = false;
     if (message.type === 'error') {
       if (message.reason === 'host-left') {
         closedReason = 'The host left, so the room was closed. Reload this page to create or join a room.';
