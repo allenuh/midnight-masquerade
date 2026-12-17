@@ -20,6 +20,7 @@ import {
   GUEST_LIST, TITLE, clockText, createHud, createResult, createRoleReveal, renderGuests, setRoomCode, setTiles,
 } from './ui.js';
 import { createTransition } from './transition.js';
+import { createVolumeControl } from './volume.js';
 import { createMaskPicker } from './mask-picker.js';
 import { createMaskPreview } from './mask-preview.js';
 import { saveColour, savedColour } from './colours.js';
@@ -31,7 +32,7 @@ import { debugRoom } from './debug-room.js'; // DEBUG-ROOM
 import { mountDebugMenu } from './debug-menu.js'; // DEBUG-MENU
 
 const element = <T extends HTMLElement = HTMLElement>(selector: string): T => document.querySelector<T>(selector)!;
-const audio = createMixer(element('#audio-toggle'), element('#audio-volume'), element('#music-volume'));
+const audio = createMixer(createVolumeControl(element('#audio-controls')));
 const sounds = createSoundEvents(audio.mix);
 const menuSounds = createMenuSounds(audio);
 bindMenuButtons(audio.mix);
@@ -647,7 +648,7 @@ function start(
   });
 
   function handleKey(event: KeyboardEvent, pressed: boolean): void {
-    if (event.target === element('#audio-toggle') && pressed) return;
+    if (event.target instanceof Element && event.target.closest('#audio-controls') && pressed) return;
     // Typing a room code, or working a debug menu control, must never be read as movement.
     if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement
       || event.target instanceof HTMLTextAreaElement) return;

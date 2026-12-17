@@ -1242,11 +1242,18 @@ test('menu audio changes songs on entry and preserves the lobby track through ed
   await page.locator('#join').click();
   await expect.poll(() => count('invite/error')).toBe(1);
   expect(await count('invite/type')).toBeGreaterThan(0);
-  await page.locator('#audio-toggle').hover();
+  await page.locator('#audio-toggle').click();
   const volume = page.locator('#music-volume');
-  await expect(volume).toHaveValue('62');
+  await expect(volume).toHaveValue('50');
   await volume.press('ArrowLeft');
-  await expect(volume).toHaveValue('61');
+  await expect(volume).toHaveValue('49');
+  // Silenced and brought back, it is where it was.
+  await page.getByRole('button', { name: 'Mute music' }).click();
+  await expect(volume).toHaveValue('0');
+  await page.getByRole('button', { name: 'Mute music' }).click();
+  await expect(volume).toHaveValue('49');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#audio-panel')).toBeHidden();
   await page.locator('#create').click();
   await expect(page.locator('#room-screen')).toBeVisible();
   await expect.poll(() => count('doors/enter')).toBe(1);
@@ -1303,7 +1310,8 @@ for (const role of ['hunter', 'creature'] as const) {
     expect(await count(action)).toBe(1);
     expect(await count('house/room')).toBe(1);
     await page.locator('#audio-toggle').click();
-    await expect(page.locator('#audio-volume')).toHaveValue('0');
+    await page.getByRole('button', { name: 'Mute sounds' }).click();
+    await expect(page.locator('#sounds-volume')).toHaveValue('0');
     await page.keyboard.down('Space');
     await expect.poll(() => role === 'hunter' ? network.hunter().hunters.some(h => h.light) : network.creature().sprinting).toBe(true);
     await page.keyboard.up('Space');

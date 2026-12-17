@@ -14,18 +14,29 @@
     <link rel="stylesheet" href="/style.css" />
   </head>
   <body>
-    <div id="audio-controls" role="group" aria-label="Game audio">
-      <div class="audio-levels">
-        <label>Master <input id="audio-volume" type="range" min="0" max="100" value="65" aria-label="Game volume" /><span>65%</span></label>
-        <label>Music <input id="music-volume" type="range" min="0" max="100" value="62" aria-label="Music volume" /><span>62%</span></label>
+    <!-- The sound control (volume.ts), on every screen. -->
+    <div id="audio-controls" role="group" aria-label="Sound">
+      <button id="audio-toggle" type="button" aria-label="Sound" aria-expanded="false" aria-controls="audio-panel"></button>
+      <div id="audio-panel" hidden>
+        <div class="volume" data-kind="music">
+          <button type="button" aria-label="Mute music"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17.5V5l10-2v12.5"/><circle cx="6.5" cy="17.5" r="2.5" fill="currentColor"/><circle cx="16.5" cy="15.5" r="2.5" fill="currentColor"/><path class="strike" d="M3 3l18 18"/></svg></button>
+          <span class="volume-title" aria-hidden="true"></span>
+          <div class="volume-ribbon">
+            <input id="music-volume" type="range" min="0" max="100" aria-label="Music volume" />
+            <span class="volume-seal"></span>
+          </div>
+          <output for="music-volume"></output>
+        </div>
+        <div class="volume" data-kind="sounds">
+          <button type="button" aria-label="Mute sounds"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17a8 8 0 0 1 16 0z"/><path d="M3 20.5h18M12 9V6M9.5 5.5h5"/><path class="strike" d="M3 3l18 18"/></svg></button>
+          <span class="volume-title" aria-hidden="true"></span>
+          <div class="volume-ribbon">
+            <input id="sounds-volume" type="range" min="0" max="100" aria-label="Sounds volume" />
+            <span class="volume-seal"></span>
+          </div>
+          <output for="sounds-volume"></output>
+        </div>
       </div>
-      <button id="audio-toggle" type="button" aria-label="Mute game" aria-pressed="false">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path fill="currentColor" d="M2 9h4l6-5v16l-6-5H2z"/>
-          <path class="waves" d="M15 8q4 4 0 8m3-11q7 7 0 14"/>
-          <path class="silent" d="m16 9 6 6m0-6-6 6"/>
-        </svg>
-      </button>
     </div>
     <!-- The screen wipe (transition.ts), over everything. The page opens covered by its background,
          which is inline, and it comes first, so nothing can paint before it. -->

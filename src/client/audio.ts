@@ -2,6 +2,7 @@ import bankUrl from './assets/masquerade.ogg?url';
 import { clips, type Clip } from './sound-bank.js';
 import { createMusic, type MusicScreen } from './music.js';
 import type { Mixer } from './sound-events.js';
+import type { VolumeControl } from './volume.js';
 
 type Voice = {
   source: AudioBufferSourceNode;
@@ -11,83 +12,54 @@ type Voice = {
   pan: number;
 };
 
+// The gain of each volume turned all the way up.
+const FULL = { music: .4, sounds: .65 };
+
 // One decode for the whole match. No fetch or decode on a gameplay event.
-export function createMixer(button: HTMLButtonElement, slider: HTMLInputElement, musicSlider: HTMLInputElement) {
+export function createMixer(volume: VolumeControl) {
   let context: AudioContext | undefined;
-  let master: GainNode;
+  let effects: GainNode;
   let music: ReturnType<typeof createMusic> | undefined;
   let musicScreen: MusicScreen | null = null;
   let bank: AudioBuffer | undefined;
   const loops = new Map<string, Voice>();
   const shots = new Set<Voice>();
   const last = new Map<Clip, number>();
-  let volume = 65;
-  let musicVolume = 62;
-  let muted = false;
-  try {
-    const saved = JSON.parse(localStorage.getItem('game-audio') ?? '{}');
-    if (Number.isFinite(saved.volume) && saved.volume > 0 && saved.volume <= 100) volume = saved.volume;
-    if (Number.isFinite(saved.musicVolume) && saved.musicVolume >= 0 && saved.musicVolume <= 100) musicVolume = saved.musicVolume;
-    muted = saved.muted === true;
-  } catch { /* Device settings are optional. */ }
-
-  function controls() {
-    slider.value = String(muted ? 0 : volume);
-    musicSlider.value = String(musicVolume);
-    for (const input of [slider, musicSlider]) {
-      input.setAttribute('aria-valuetext', input.value + '%');
-      input.labels![0].querySelector('span')!.textContent = input.value + '%';
-    }
-    button.title = muted ? 'Unmute game' : 'Mute game';
-    button.setAttribute('aria-label', button.title);
-    button.setAttribute('aria-pressed', String(muted));
-    if (context) master.gain.setTargetAtTime(muted ? 0 : volume / 100, context.currentTime, .012);
-    music?.setVolume(muted ? 0 : musicVolume / 100);
-    try { localStorage.setItem('game-audio', JSON.stringify({ volume, musicVolume, muted })); } catch { /* Private browsing. */ }
-  }
-  controls();
-  button.onclick = () => { muted = !muted; controls(); button.blur(); };
-  slider.oninput = () => {
-    muted = +slider.value === 0;
-    if (!muted) volume = +slider.value;
-    controls();
+  const gain = (kind: keyof typeof FULL) => volume.level(kind) / 100 * FULL[kind];
+  volume.onChange = () => {
+    if (context) effects.gain.setTargetAtTime(gain('sounds'), context.currentTime, .012);
+    music?.setVolume(gain('music'));
   };
-  slider.onpointerup = () => slider.blur();
-  musicSlider.oninput = () => { musicVolume = +musicSlider.value; controls(); };
-  musicSlider.onpointerup = () => musicSlider.blur();
+  // Let go of the sounds' volume and hear one at it.
+  volume.onSet = kind => { if (kind === 'sounds') mix.play('button/press', .86); };
 
-  function unavailable() {
-    button.disabled = slider.disabled = musicSlider.disabled = true;
-    button.title = 'Game audio unavailable';
-    button.setAttribute('aria-label', button.title);
-  }
   const bytes = fetch(bankUrl).then(response => {
     if (response.ok) return response.arrayBuffer();
     throw Error('Audio bank unavailable');
-  }).catch(() => { unavailable(); });
+  }).catch(() => { volume.unavailable(); });
   // Join links may open without a user gesture. Keep listening until the browser allows playback.
   function unlock(event?: Event) {
     if (!context) {
       try {
         context = new AudioContext({ latencyHint: 'interactive' });
-        master = context.createGain();
-        master.gain.value = muted ? 0 : volume / 100;
+        effects = context.createGain();
+        effects.gain.value = gain('sounds');
         const limiter = context.createDynamicsCompressor();
         limiter.threshold.value = -5;
         limiter.knee.value = 5;
         limiter.ratio.value = 16;
         limiter.attack.value = .002;
         limiter.release.value = .18;
-        limiter.connect(master).connect(context.destination);
-        music = createMusic(context, limiter);
-        music.setVolume(muted ? 0 : musicVolume / 100);
+        limiter.connect(effects).connect(context.destination);
+        music = createMusic(context, context.destination);
+        music.setVolume(gain('music'));
         music.show(musicScreen);
         const ctx = context;
         void bytes.then(async data => {
           if (data && ctx.state !== 'closed') bank = await ctx.decodeAudioData(data);
-        }).catch(unavailable);
+        }).catch(volume.unavailable);
         output = limiter;
-      } catch { unavailable(); return; }
+      } catch { volume.unavailable(); return; }
     }
     if (event && context.state === 'suspended') void context.resume().catch(() => {});
   }
@@ -138,7 +110,7 @@ export function createMixer(button: HTMLButtonElement, slider: HTMLInputElement,
   }
   const mix: Mixer = {
     play(id, gain, pan = 0, delay = 0) {
-      if (!context || !bank || context.state !== 'running' || document.hidden || muted || gain < .01) return;
+      if (!context || !bank || context.state !== 'running' || document.hidden || !volume.level('sounds') || gain < .01) return;
       const now = context.currentTime;
       // Coalesce simultaneous contacts and rapid threshold chatter.
       const gap = id.startsWith('fear/') ? .85 : id === 'vision/lit' ? .35 : id === 'button/hover' ? .12 : .055;
@@ -153,7 +125,7 @@ export function createMixer(button: HTMLButtonElement, slider: HTMLInputElement,
     },
     loop(id, gain, pan = 0, key = id) {
       const voice = loops.get(key);
-      if (gain < .01 || !bank || context?.state !== 'running' || document.hidden || muted) {
+      if (gain < .01 || !bank || context?.state !== 'running' || document.hidden || !volume.level('sounds')) {
         if (voice) { fade(voice); loops.delete(key); }
       } else if (!voice) {
         loops.set(key, start(id, gain, pan, true));
@@ -191,7 +163,7 @@ export function createMixer(button: HTMLButtonElement, slider: HTMLInputElement,
       musicScreen = screen;
       music?.show(screen);
     },
-    ready: () => !!bank && context?.state === 'running' && !document.hidden && !muted,
+    ready: () => !!bank && context?.state === 'running' && !document.hidden && volume.level('sounds') > 0,
     dispose() {
       mix.reset();
       music?.dispose();

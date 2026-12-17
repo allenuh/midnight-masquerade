@@ -1626,9 +1626,9 @@ canvas {
   transform: rotate(1deg);
 }
 
-/* Creature health: top right. */
+/* Creature health: top right, beside the sound control's seal. */
 #hud-creature {
-  right: 32px;
+  right: 84px;
   top: 28px;
   display: flex;
   flex-direction: column;
@@ -2357,79 +2357,203 @@ canvas {
   height: 36px;
 }
 
-/* A small brass speaker in the unused lower right corner, on every screen. */
+/* ---------- The sound control (volume.ts): a wax seal in the top right corner of every screen ---------- */
+
 #audio-controls {
+  --wax-base: #9c2636;
+  --wax-edge: var(--wine-dark);
+  --wax-shade: #7a1828;
+  --wax-light: #c45766;
+  --wax-line: #f6dccb;
   position: fixed;
   z-index: 2;
-  right: 14px;
-  bottom: 14px;
-  display: flex;
-  align-items: center;
-  background: #1d1822ed;
-  border: 1px solid var(--gilt);
-  border-radius: 20px;
-  color: var(--gold);
-  box-shadow: 0 2px 5px #0006;
+  right: 0;
+  top: 0;
+  transform: scale(var(--stage-scale, 1));
+  transform-origin: 100% 0;
+  font-family: var(--typewriter);
 }
 
+.volume[data-kind='sounds'] {
+  --wax-base: #198186;
+  --wax-edge: #004d50;
+  --wax-shade: #096c71;
+  --wax-light: #67acaf;
+  --wax-line: #d1e6e7;
+}
+
+/* Cold wax. */
+#audio-controls.silent,
+.volume.silent {
+  --wax-base: #a89a98;
+  --wax-edge: #5f5452;
+  --wax-shade: #8d7f7d;
+  --wax-light: #c4b9b6;
+  --wax-line: #3f3735;
+}
+
+#audio-controls svg {
+  display: block;
+  overflow: visible;
+}
+
+/* Pressed over the card's corner. */
 #audio-toggle {
-  display: grid;
-  place-items: center;
+  position: absolute;
+  z-index: 1;
+  right: 11px;
+  top: 11px;
+  width: 56px;
+  height: 56px;
   padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  transition: transform 0.15s;
+}
+
+#audio-toggle:hover:enabled {
+  background: none;
+  transform: rotate(-8deg) scale(1.06);
+}
+
+#audio-toggle:focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: 2px;
+}
+
+#audio-toggle .seal-stamp {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 4.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+#audio-controls:not(.silent) .cross,
+#audio-controls.silent .waves,
+.volume:not(.silent) .strike {
+  display: none;
+}
+
+#audio-panel {
+  position: absolute;
+  right: 58px;
+  top: 52px;
+  width: 286px;
+  padding: 10px 12px 8px 8px;
+  display: grid;
+  gap: 4px;
+  background: var(--cream);
+  color: var(--text);
+  border: 2px solid var(--gilt);
+  outline: 4px solid var(--cream);
+  box-shadow: 0 0 0 6px var(--gilt), 0 8px 18px 4px #0008;
+  transform: rotate(-1deg);
+}
+
+.volume {
+  display: grid;
+  grid-template: 'icon title .' auto 'icon ribbon number' 36px / 36px 1fr 36px;
+  column-gap: 8px;
+  align-items: center;
+}
+
+.volume button {
+  grid-area: icon;
+  align-self: end;
   width: 36px;
   height: 36px;
-  background: transparent;
-  border: none;
-  border-radius: 50%;
+  padding: 6px;
+  border: 0;
+  background: none;
 }
 
-#audio-toggle:hover { color: var(--cream); }
-#audio-toggle svg { width: 21px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
-#audio-toggle[aria-pressed="true"] .waves,
-#audio-toggle[aria-pressed="false"] .silent { display: none; }
-
-.audio-levels {
-  width: 0;
-  height: 0;
-  overflow: hidden;
+.volume button:hover:enabled {
+  background: none;
+  color: var(--wine);
 }
 
-.audio-levels label {
-  display: grid;
-  grid-template-columns: 53px minmax(0, 1fr) 34px;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  font: bold 13px var(--typewriter);
-  color: var(--cream);
+.volume .strike {
+  stroke: var(--wine);
+  stroke-width: 3;
 }
 
-.audio-levels span {
-  color: var(--gold);
+.volume-title { grid-area: title; }
+
+.volume output {
+  grid-area: number;
+  font-family: var(--alfa);
+  font-size: 18px;
   text-align: right;
 }
 
-.audio-levels input {
+/* The ribbon is bare from the seal on. */
+.volume-ribbon {
+  grid-area: ribbon;
+  position: relative;
+  height: 36px;
+  --at: calc((100% - 36px) * var(--level));
+}
+
+.volume-ribbon::before,
+.volume-ribbon::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 11px;
   width: 100%;
-  padding: 0;
+  height: 14px;
+  background: #d9ccb0;
+  border: solid #a8987a;
+  border-width: 2px 0;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 7px) 50%, 100% 100%, 0 100%, 7px 50%);
+}
+
+.volume-ribbon::after {
+  width: calc(var(--at) + 18px);
+  background: var(--wax-base);
+  border-color: var(--wax-edge);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 7px 50%);
+}
+
+.volume-seal {
+  position: absolute;
+  z-index: 1;
+  left: var(--at);
+  top: 0;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  /* The mask is upright in the middle and leans towards either end. */
+  transform: rotate(calc((var(--level) - 0.5) * 50deg));
+}
+
+.volume-seal .seal-plain { fill: var(--wax-line); }
+
+/* The real slider, unseen over the drawing; its thumb is the seal's size, so they move as one. */
+.volume input {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   margin: 0;
-  border: none;
-  accent-color: var(--gold);
-  cursor: pointer;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  appearance: none;
+  cursor: grab;
 }
 
-#audio-controls:is(:hover, :focus-within) .audio-levels {
-  width: min(218px, 100vw - 85px);
-  height: auto;
-  margin: 6px 4px 6px 14px;
-}
+.volume input:active { cursor: grabbing; }
+.volume input::-webkit-slider-thumb { appearance: none; width: 36px; height: 36px; }
+.volume input::-moz-range-thumb { width: 36px; height: 36px; border: 0; }
 
-#audio-controls #audio-toggle {
-  align-self: flex-end;
-}
-
-#audio-controls:is(:hover, :focus-within) #audio-toggle {
-  color: var(--cream);
+.volume button:focus-visible,
+.volume input:focus-visible + .volume-seal {
+  outline: 3px solid var(--ink);
+  outline-offset: 1px;
 }
 
 /* ---------- Debug menu (debug-menu.ts): a translucent panel down the right, toggled with ` ---------- */
