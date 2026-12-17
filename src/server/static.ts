@@ -86,7 +86,8 @@ async function serve(base: string, compressed: Compressed, request: IncomingMess
     });
     if (request.method === 'HEAD') response.end();
     else if (body) response.end(body);
-    else createReadStream(path).on('error', () => response.destroy()).pipe(response);
+    // No further than Content-Length said, even if the file has grown since.
+    else createReadStream(path, { end: Math.max(info.size - 1, 0) }).on('error', () => response.destroy()).pipe(response);
   } catch {
     response.writeHead(404).end();
   }
