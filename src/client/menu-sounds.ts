@@ -41,23 +41,10 @@ export function createMenuSounds({ mix, showMusic }: MenuAudio) {
 // Delegate to the real menu buttons, including the guest rows replaced by renderGuests.
 // The picker has its own material sounds for mask tiles, wax seals and closing the card.
 export function bindMenuButtons(mix: MenuAudio['mix']) {
-  function target(event: Event) {
+  document.addEventListener('click', event => {
     if (!(event.target instanceof Element)) return;
     const button = event.target.closest('button:enabled');
-    if (button?.closest('#lobby, #result, #gazette')) return button;
-  }
-  document.addEventListener('pointerover', event => {
-    const button = target(event);
-    if (!button || event.pointerType === 'touch' ||
-        (event.relatedTarget instanceof Node && button.contains(event.relatedTarget))) return;
-    mix.play('button/hover', .62);
-  });
-  document.addEventListener('focusin', event => {
-    if (target(event)?.matches(':focus-visible')) mix.play('button/hover', .62);
-  });
-  document.addEventListener('click', event => {
-    const button = target(event);
-    if (!button || button.closest('#mask-picker') || button.id === 'change-look') return;
+    if (!button?.closest('#lobby, #result, #gazette') || button.closest('#mask-picker') || button.id === 'change-look') return;
     if (button.matches('#leave-room, .to-lobby, #close-gazette')) mix.play('button/back', .83);
     else mix.play('button/press', .86);
   }, true);

@@ -113,7 +113,7 @@ export function createMixer(volume: VolumeControl) {
       if (!context || !bank || context.state !== 'running' || document.hidden || !volume.level('sounds') || gain < .01) return;
       const now = context.currentTime;
       // Coalesce simultaneous contacts and rapid threshold chatter.
-      const gap = id.startsWith('fear/') ? .85 : id === 'vision/lit' ? .35 : id === 'button/hover' ? .12 : .055;
+      const gap = id.startsWith('fear/') ? .85 : id === 'vision/lit' ? .35 : .055;
       if (now - (last.get(id) ?? -Infinity) < gap) return;
       last.set(id, now);
       if (shots.size >= 24) {

@@ -1,6 +1,6 @@
 # Midnight Masquerade sound studies
 
-The game uses 63 gameplay clips, 19 menu effects and six music loops.
+The game uses 63 gameplay clips, 18 menu effects and six music loops.
 The other takes are retained here for auditioning.
 
 | Study | Selected takes |
@@ -10,7 +10,7 @@ The other takes are retained here for auditioning.
 | Round 02 | Falling keys A, Starfall A, Spectral dash C, Porcelain A, Ghost fire C, First light A |
 | Round 03 | Dress shoes A, Clock tower A, Porcelain rain C |
 | Round 04 | Bell tower C, Last laugh A, Paper veil A, Cold rush A, Fallen keys A, Fine cracks C, Music box C, Empty hall A |
-| Round 05 | Card stock A for hover and back, Woodblocks B for press, Typewriter A, Door knocks B, Carved oak B, Silver nib C, Cold breath C, all six music loops |
+| Round 05 | Card stock A for back, Woodblocks B for press, Typewriter A, Door knocks B, Carved oak B, Silver nib C, Cold breath C, all six music loops |
 
 Run `python -B art/audio/pack.py` with NumPy and SoundFile 0.13.1 to
 rebuild `src/client/assets/masquerade.ogg`, `src/client/sound-bank.ts` and
@@ -19,9 +19,9 @@ needed after editing a selection or its source WAV. Looping effects have
 overlapping ends. The index stores seconds so browsers can decode the bank
 at the device sample rate.
 
-The speaker in the lower right mutes the mix. Hover or focus it to adjust
-the master and music levels. The browser remembers both settings. Music
-defaults to 62% of the master level. If the browser blocks autoplay, the
+The seal in the upper right opens separate Music and Sounds controls.
+Both sliders default to 50% and the browser remembers both settings.
+If the browser blocks autoplay, the
 first click or key press unlocks Web Audio. Background tabs go silent.
 
 ## Selected flashlight
@@ -173,7 +173,7 @@ choice during this visit. Only the selected song is fetched. Edits to the
 guest list, house, name or appearance keep it playing. Music fades out
 as the round starts.
 
-The effects cover hover, press and cancel, entering an invitation code,
+Hover and keyboard focus are silent. The effects cover press and cancel, entering an invitation code,
 copying a link, rejected invitations, guest arrivals and departures, a
 full room, opening the mask picker, trying a mask or colour, wearing it,
 saving a name, changing the house, turning a Gazette page, entering and

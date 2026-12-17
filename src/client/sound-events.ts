@@ -38,8 +38,9 @@ function clock(mix: Mixer, before: number, left: number) {
   if (crossed(GAMEPLAY.round.finalWarningSeconds)) mix.play('clock/warning', .79);
   if (left <= 0 || left > 10) return;
   const second = Math.ceil(left);
-  if (crossed(second)) mix.play(second % 2 ? 'clock/tock' : 'clock/tick', .55 + (10 - second) * .032);
-  if (second <= 5 && crossed(second - .5)) mix.play('clock/accent', .35 + (5 - second) * .048);
+  const countdownGain = .8;
+  if (crossed(second)) mix.play(second % 2 ? 'clock/tock' : 'clock/tick', countdownGain * (.55 + (10 - second) * .032));
+  if (second <= 5 && crossed(second - .5)) mix.play('clock/accent', countdownGain * (.35 + (5 - second) * .048));
 }
 
 function creatureSounds(mix: Mixer, prev: Snapshot, now: Snapshot, tuning: Tuning, ear: Position) {
@@ -67,8 +68,9 @@ function creatureSounds(mix: Mixer, prev: Snapshot, now: Snapshot, tuning: Tunin
     if (prev.hp > critical && now.hp <= critical) mix.play('condition/critical', .78);
   }
 
-  if (host?.sprinting && !old?.sprinting) mix.play('sprint/launch', .71 * level, pan);
-  if (old?.sprinting && !host?.sprinting) mix.play('sprint/brake', .47 * level, pan);
+  const sprintLevel = now.role === 'creature' ? level * .75 : level;
+  if (host?.sprinting && !old?.sprinting) mix.play('sprint/launch', .71 * sprintLevel, pan);
+  if (old?.sprinting && !host?.sprinting) mix.play('sprint/brake', .47 * sprintLevel, pan);
   if (host?.staggered && !old?.staggered) mix.play('stagger/hit', .82 * level, pan);
   if (old?.staggered && !host?.staggered) mix.play('stagger/recover', .55 * level, pan);
   const hp = (s: Snapshot) => s.role === 'hunter' ? s.creatureHp : s.hp;
@@ -76,7 +78,7 @@ function creatureSounds(mix: Mixer, prev: Snapshot, now: Snapshot, tuning: Tunin
     mix.play('reveal/burn', .55 * level, pan);
   }
   if (old?.burning && !host?.burning) mix.play('burn/out', .62 * level, pan);
-  mix.loop('sprint/rush', host?.sprinting ? .53 * level : 0, pan);
+  mix.loop('sprint/rush', host?.sprinting ? .53 * sprintLevel : 0, pan);
   mix.loop('burn/flames', host?.burning ? .53 * level : 0, pan);
 }
 
