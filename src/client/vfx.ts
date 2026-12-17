@@ -659,6 +659,34 @@ void main() {
   });
 }
 
+// The ring at the viewer's own Hunter's feet (own-character.ts): a flat line, soft at both edges, drawn
+// on a unit circle lying flat and scaled to the ring's outer edge. `inner` is its inner edge as a share
+// of that. All of it is set every frame (scene.ts).
+export function createRingMaterial(): ShaderMaterial {
+  return new ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    uniforms: { ringColor: { value: new Color() }, opacity: { value: 1 }, inner: { value: 0.9 } },
+    vertexShader: /* glsl */ `
+varying vec2 vOffset;
+void main() {
+  vOffset = position.xz;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}`,
+    fragmentShader: /* glsl */ `
+uniform vec3 ringColor;
+uniform float opacity;
+uniform float inner;
+varying vec2 vOffset;
+void main() {
+  float at = length(vOffset);
+  float soft = fwidth(at);
+  float line = smoothstep(inner - soft, inner + soft, at) * (1.0 - smoothstep(1.0 - 2.0 * soft, 1.0, at));
+  gl_FragColor = vec4(ringColor, opacity * line);
+}`,
+  });
+}
+
 // The beam's shape, shared by every Hunter's beam material.
 const BEAM_UNIFORMS = {
   beamIntensity: { value: FLASHLIGHT.BEAM_INTENSITY },

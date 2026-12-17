@@ -33,8 +33,11 @@ export type ClientMessage =
   | { type: 'look'; mask: MaskId; colour: ColourId }
   // In the lobby only: go by this name, or by the seat's ("Guest 2") if it is empty.
   | { type: 'name'; name: string }
-  // Host only: starts a round (or restarts the current one) once the room is full.
+  // Host only: starts a round (or restarts the current one) once enough players are in the room.
   | { type: 'start' }
+  // Host only, and only in the lobby: how many bots (src/server/bots/) sit after the guests. No more
+  // than there are free seats.
+  | { type: 'bots'; count: number }
   // Host only, and only between rounds: switch the room to another catalogued map.
   | { type: 'selectMap'; id: string }
   // Host only, and only between rounds: replace the room's gameplay tuning (every value,
@@ -83,23 +86,27 @@ export type HunterView = {
 // One entry of the server's map catalogue: enough for a picker, not the map itself.
 export type MapSummary = { id: string; name: string };
 
-// Room membership, sent whenever it changes, whenever a round is abandoned, and whenever
-// the host switches map. `host` and `seat` are per recipient: `seat` is its place in the join
-// order, 0 for the host. `notice` explains why a round was cut short. `maps` lists every
-// playable map on the server and `mapId` is the room's choice.
+// Room membership, sent whenever it changes, whenever a round is dropped for the lobby, and
+// whenever the host switches map. `host` and `seat` are per recipient: `seat` is its place in the
+// join order, 0 for the host. `inRound`: someone left during a round, which goes on without them;
+// otherwise the message means the lobby. `maps` lists every playable map on the server and
+// `mapId` is the room's choice.
 export type RoomMessage = {
   type: 'room';
   code: string;
   players: number;
   host: boolean;
   seat: number;
-  notice: 'disconnected' | null;
+  inRound: boolean;
   maps: MapSummary[];
   mapId: string;
   // The room's gameplay values, the same for everyone in it: the defaults unless the host
   // changed them. Public room data, so every client draws cones and stages to match.
   tuning: Tuning;
-  // Each guest's mask, and each guest's colour, by seat. No two are the same.
+  // Bots in the seats after the `players` real ones: they play Hunters, and give up a seat to a guest
+  // who joins a full room. Always 0 in a test lobby.
+  bots: number;
+  // Each guest's mask, and each guest's colour, by seat, the bots' after them. No two are the same.
   masks: MaskId[];
   colours: ColourId[];
   // Each real guest's name by seat, '' for one who gave none. Two may be the same.
@@ -113,7 +120,7 @@ export type RoomMessage = {
 // its scene from this and nothing else: it bundles no map of its own.
 export type MapMessage = { type: 'map'; map: GameMap };
 
-export type ErrorMessage = { type: 'error'; reason: 'not-found' | 'full' | 'host-left' };
+export type ErrorMessage = { type: 'error'; reason: 'not-found' | 'full' | 'started' | 'host-left' };
 
 // A finished round's tallies for the result screen, the same for every player. Seconds are to a
 // tenth. `caught` counts every tag (a Hunter revived and caught again counts twice), `lit` is the

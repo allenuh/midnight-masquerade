@@ -5,7 +5,7 @@ import { flashlightStage } from '../shared/flashlight.js';
 import { GAMEPLAY } from '../shared/gameplay-config.js';
 import type { ColourId } from '../shared/colours.js';
 import { maskName, type MaskId } from '../shared/masks.js';
-import { guestName } from '../shared/names.js';
+import { botName, guestName } from '../shared/names.js';
 import type { HunterId, RoomMessage, RoundResult, ServerMessage } from '../shared/protocol.js';
 import type { Tuning } from '../shared/tuning.js';
 import { dress } from './colours.js';
@@ -166,8 +166,9 @@ export function setRoomCode(target: HTMLElement, code: string): void {
 // The guest list: the seats filled so far in join order (the host is always the first), each with
 // the mask its guest wears and their name in their colour, then the empty seats. This client's own
 // row has their name to change (`nameField`, drawn by main.ts) and the button that opens the picker
-// (`onChangeLook`). While they type, that row stays as it is and the others are redrawn round it.
-export function renderGuests(list: HTMLElement, room: RoomMessage, seats: number, nameField: NameField, onChangeLook: () => void): void {
+// (`onChangeLook`). After the guests come the bots; the host adds one in an empty seat and takes one out
+// again (`onBots`, with the new number of them). While they type, that row stays as it is and the others are redrawn round it.
+export function renderGuests(list: HTMLElement, room: RoomMessage, seats: number, nameField: NameField, onChangeLook: () => void, onBots: (count: number) => void): void {
   const typing = nameField.editing ? nameField.element.closest('li') : null;
   const rows: HTMLLIElement[] = [];
   for (let seat = 0; seat < seats; seat++) {
@@ -217,6 +218,25 @@ export function renderGuests(list: HTMLElement, room: RoomMessage, seats: number
         state.textContent = seat === 0 ? 'HOST' : 'ARRIVED';
         row.append(state);
       }
+    } else if (seat < room.players + room.bots && mask) {
+      row.className = 'guest bot';
+      const text = document.createElement('span');
+      text.className = 'guest-text';
+      const nameLine = document.createElement('span');
+      nameLine.className = 'guest-name-line';
+      const name = document.createElement('span');
+      name.className = 'guest-name';
+      name.textContent = botName(seat - room.players);
+      const tag = document.createElement('span');
+      tag.className = 'guest-tag';
+      tag.textContent = 'BOT';
+      nameLine.append(name, tag);
+      const animal = document.createElement('span');
+      animal.className = 'guest-mask';
+      animal.textContent = maskName(mask);
+      text.append(nameLine, animal);
+      row.append(maskImage(mask, colour, 'guest-icon'), text);
+      if (room.host) row.append(botButton(`remove-bot-${seat}`, 'REMOVE', 'M4 10h12', () => onBots(room.bots - 1)));
     } else if (seat < room.players + room.dummies && mask) {
       // DEBUG-ROOM: a test lobby's dummy, keeping the seat until a guest joins.
       row.className = 'guest dummy';
@@ -239,7 +259,7 @@ export function renderGuests(list: HTMLElement, room: RoomMessage, seats: number
       const gap = document.createElement('span');
       gap.className = 'guest-text';
       state.textContent = 'WAITING';
-      row.append(slot, gap, state);
+      row.append(slot, gap, room.host ? botButton(`add-bot-${seat}`, 'ADD BOT', 'M10 4v12M4 10h12', () => onBots(room.bots + 1)) : state);
     }
     rows.push(row);
   }
@@ -251,6 +271,24 @@ export function renderGuests(list: HTMLElement, room: RoomMessage, seats: number
   for (const row of [...list.children]) if (row !== typing) row.remove();
   typing.before(...rows.slice(0, room.seat));
   typing.after(...rows.slice(room.seat + 1));
+}
+
+// The host's button on a bot's or an empty seat, with a plus or a minus drawn by `path`.
+function botButton(id: string, label: string, path: string, onClick: () => void): HTMLButtonElement {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.id = id;
+  button.className = 'bot-button';
+  const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  icon.setAttribute('class', 'icon');
+  icon.setAttribute('viewBox', '0 0 20 20');
+  icon.setAttribute('aria-hidden', 'true');
+  const line = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  line.setAttribute('d', path);
+  icon.append(line);
+  button.append(icon, label);
+  button.addEventListener('click', onClick);
+  return button;
 }
 
 // A mask's icon (art/mask_ui_assets.py) in its guest's colour, as a picture. The animal or the guest is
@@ -354,6 +392,8 @@ export function createHud() {
       }
       const self = snapshot.role === 'hunter' ? snapshot.self : null;
 
+      // A smaller party leaves the last cards unused.
+      for (const [id, { card }] of cards) card.hidden = !snapshot.hunters.some((hunter) => hunter.id === id);
       for (const hunter of snapshot.hunters) {
         const { card, name, state, bar, fill, icon } = cards.get(hunter.id)!;
         const percent = Math.floor(hunter.revive * 100);
@@ -443,9 +483,10 @@ export function createRoleReveal() {
       if (snapshot?.roundState === 'reveal') {
         if (snapshot.roundId === round) return;
         round = snapshot.roundId;
-        setTiles(title, [ransom(snapshot.role === 'creature' ? 'YOU ARE THE CREATURE' : 'YOU ARE A HUNTER', 60)]);
-        const mask = snapshot.role === 'creature' ? null : snapshot.hunters.find((hunter) => hunter.id === snapshot.self)?.mask;
-        detail.textContent = mask ? maskName(mask).toUpperCase() : '';
+        setTiles(title, [ransom(snapshot.role === 'creature' ? 'YOU ARE THE CREATURE' : 'YOU ARE A HUNTER', 54)]);
+        const own = snapshot.role === 'creature' ? undefined : snapshot.hunters.find((hunter) => hunter.id === snapshot.self);
+        detail.textContent = own ? maskName(own.mask).toUpperCase() : '';
+        if (own) dress(overlay, own.colour);
         // Taken off and put back with a style flush between, so a restart mid-reveal plays it again.
         overlay.classList.remove('entering', 'leaving');
         overlay.hidden = false;

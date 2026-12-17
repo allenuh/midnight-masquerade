@@ -113,10 +113,12 @@ export function mountDebugMenu(send: (message: ClientMessage) => void, initialFe
   roundActions.after(fearRow);
 
   // Effect previews, on this screen only: replay a battery's entrance and sparkle, or a pickup's
-  // sparkle, at the battery on the map, set a Creature this client can already see burning, and replay
-  // the exorcism on it (the round carries on, and the Creature comes back when it is over).
+  // sparkle, at the battery on the map, set a Creature this client can already see burning, replay
+  // the exorcism on it (the round carries on, and the Creature comes back when it is over), and replay
+  // the opening's close-up and arrow on this player's own character.
   let sparklePreview: 'spawn' | 'pickup' | null = null;
   let exorcismPreview = false;
+  let openingPreview = false;
   const effectRow = document.createElement('div');
   effectRow.className = 'look-row';
   const fireOn = document.createElement('input');
@@ -129,6 +131,7 @@ export function mountDebugMenu(send: (message: ClientMessage) => void, initialFe
     button('Battery spawn', () => { sparklePreview = 'spawn'; }),
     button('Pickup sparkle', () => { sparklePreview = 'pickup'; }),
     button('Exorcism', () => { exorcismPreview = true; }),
+    button('Round opening', () => { openingPreview = true; }),
     fireLabel,
   );
   fearRow.after(effectRow);
@@ -289,6 +292,12 @@ export function mountDebugMenu(send: (message: ClientMessage) => void, initialFe
     takeExorcismPreview(): boolean {
       const asked = exorcismPreview;
       exorcismPreview = false;
+      return asked;
+    },
+    // Whether the opening's replay was just asked for, once.
+    takeOpeningPreview(): boolean {
+      const asked = openingPreview;
+      openingPreview = false;
       return asked;
     },
     // From main.ts's updateUi: the clock buttons work only for the host of a running round.

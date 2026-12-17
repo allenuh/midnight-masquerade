@@ -23,7 +23,8 @@ import { createTransition } from './transition.js';
 import { createVolumeControl } from './volume.js';
 import { createMaskPicker } from './mask-picker.js';
 import { createMaskPreview } from './mask-preview.js';
-import { saveColour, savedColour } from './colours.js';
+import { dress, saveColour, savedColour } from './colours.js';
+import { OWN } from './own-character.js';
 import { saveMask, savedMask } from './masks.js';
 import { createNameField, saveName, savedName } from './names.js';
 import { MASK_IDS, seatMask, type MaskId } from '../shared/masks.js';
@@ -48,6 +49,7 @@ const copyLinkButton = element<HTMLButtonElement>('#copy-link');
 const leaveButton = element<HTMLButtonElement>('#leave-room');
 const inviteLink = element<HTMLInputElement>('#invite-link');
 const hudLayer = element('#hud-layer');
+const ownArrow = element('#own-arrow');
 const menu = element('#menu');
 const createButton = element<HTMLButtonElement>('#create');
 const joinForm = element<HTMLFormElement>('#join-form');
@@ -65,6 +67,7 @@ const creatureStateText = element('#creature-state');
 const teamText = element('#team');
 const statusText = element('#status');
 const startButton = element<HTMLButtonElement>('#start');
+const playAgainButtons = document.querySelectorAll<HTMLButtonElement>('.play-again');
 const debugPanel = element('#debug');
 const startControls = element('#start-controls');
 const menuRoom = element('#menu-room');
@@ -78,6 +81,7 @@ const tuningBody = element<HTMLTableSectionElement>('#tuning-table tbody');
 const tuningReset = element<HTMLButtonElement>('#tuning-reset');
 
 const PLAYER_COUNT = GAMEPLAY.players.hunters + 1;
+const MIN_PLAYERS = GAMEPLAY.players.minimum;
 // The designed sizes the screens and the HUD are laid out at (style.css), before scaling.
 const STAGE = { width: 1440, height: 900 };
 const HUD_WIDTH = 1440;
@@ -130,6 +134,8 @@ function start(
   // A new scene's first frame compiles its shaders, which freezes the page, even if only briefly once
   // the browser has them cached. So it waits while a wipe's diamonds are moving (draw).
   let sceneIsNew = false;
+  // The latest round, and when it opened, for the camera's opening close-up (own-character.ts).
+  let opening: { round: number | null; at: number } = { round: null, at: 0 };
 
   // Compiles the game's shaders while the opening cover hides the freeze, by building a scene on a map
   // nobody sees (warm-up-map.ts) and drawing it once. It is never disposed: that would delete its
@@ -425,6 +431,8 @@ function start(
     shownSnapshot = snapshot;
     const connected = socket.readyState === WebSocket.OPEN;
     const inRound = snapshot !== null;
+    // Guests and bots: both play, so both count.
+    const seated = room ? room.players + room.bots : 0;
     // During a round (the reveal, the play and the result) the page is only the game, filling
     // the window; the host's start and the round's numbers are in the debug menu.
     document.body.classList.toggle('in-round', inRound);
@@ -443,13 +451,16 @@ function start(
       // This guest's own name is left out: the name field shows it, below. A new one must not redraw the
       // list, as leaving the field by clicking Change look sends it, and would replace the button mid-click.
       const others = room.names.filter((_, seat) => seat !== room!.seat);
-      const guests = `${room.players}:${room.dummies}:${room.seat}:${room.masks.join()}:${room.colours.join()}:${others.join()}`;
+      const guests = `${room.players}:${room.bots}:${room.dummies}:${room.seat}:${room.masks.join()}:${room.colours.join()}:${others.join()}`;
       if (guestList.dataset.guests !== guests) {
         // Redrawing replaces the row with the focused button: put focus back on the new one.
         const focused = guestList.contains(document.activeElement) ? document.activeElement!.id : '';
         guestList.dataset.guests = guests;
-        renderGuests(guestList, room, PLAYER_COUNT, nameField, () => room && maskPicker.show(room));
-        if (focused) element(`#${focused}`).focus();
+        renderGuests(guestList, room, PLAYER_COUNT, nameField, () => room && maskPicker.show(room), (count) => send({ type: 'bots', count }));
+        // A bot button goes once it has done its work: the next of its kind takes the focus, or any.
+        if (focused) (guestList.querySelector<HTMLElement>(`#${focused}`)
+          ?? guestList.querySelector<HTMLElement>(`[id^="${focused.replace(/\d+$/, '')}"]`)
+          ?? guestList.querySelector<HTMLElement>('.bot-button'))?.focus();
       }
       nameField.show(room.names[room.seat], room.seat);
       // The masks the round will need, fetched while the guests gather.
@@ -459,13 +470,15 @@ function start(
     playersText.hidden = waitingText.hidden = room === null || inRound;
     if (room && !inRound) {
       // The count and the empty rows say who is still to come; the guests who cannot start wait.
-      playersText.textContent = `${room.players} / ${PLAYER_COUNT}`;
-      waitingText.textContent = room.players === PLAYER_COUNT && !room.host ? 'WAITING FOR THE HOST' : '';
+      playersText.textContent = `${seated} / ${PLAYER_COUNT}`;
+      waitingText.textContent = seated >= MIN_PLAYERS && !room.host ? 'WAITING FOR THE HOST' : '';
       // DEBUG-ROOM
       if (debugRoom.active) waitingText.textContent = 'TEST LOBBY';
     }
     startButton.hidden = !room?.host;
-    startButton.disabled = !connected || !room || (room.players < PLAYER_COUNT && !debugRoom.active); // DEBUG-ROOM: the debugRoom check
+    startButton.disabled = !connected || !room || (seated < MIN_PLAYERS && !debugRoom.active); // DEBUG-ROOM: the debugRoom check
+    // Those who left during the round may have left too few for another.
+    for (const button of playAgainButtons) button.disabled = startButton.disabled;
     debugRoom.update(createButton.disabled, startButton.hidden, room !== null); // DEBUG-ROOM
     startButton.textContent = !snapshot ? 'Begin the evening' : snapshot.roundState === 'ended' ? 'Play again' : 'Restart match';
 
@@ -501,11 +514,7 @@ function start(
     } else if (!snapshot) {
       statusText.textContent = !connected
         ? 'Connecting…'
-        : !room
-          ? (menuNotice ?? '')
-          : room.notice === 'disconnected'
-            ? 'A player disconnected, so the round was ended. Waiting for players…'
-            : '';
+        : room ? '' : menuNotice ?? '';
     }
     if (!snapshot) return;
     hud.update(snapshot, room?.tuning ?? DEFAULT_TUNING);
@@ -607,7 +616,8 @@ function start(
         clearInput();
       } else {
         audio.mix.play('invite/error', .83);
-        menuNotice = message.reason === 'full' ? 'That room is full.' : 'No room has that code.';
+        menuNotice = message.reason === 'full' ? 'That room is full.'
+          : message.reason === 'started' ? 'That game has already started.' : 'No room has that code.';
       }
       transition.uncover();
       updateUi();
@@ -624,13 +634,17 @@ function start(
     }
     if (message.type === 'room') {
       room = message;
-      snapshot = null;
       menuNotice = null;
-      clearInput();
+      // Someone left a round that goes on: stay in it, keys held and all.
+      if (!message.inRound) {
+        snapshot = null;
+        clearInput();
+      }
       updateUi();
       return;
     }
     const roundChanged = snapshot?.roundId !== message.roundId;
+    if (roundChanged) opening = { round: message.roundId, at: performance.now() };
     snapshot = message;
     if (world && audio.ready()) sounds.update(message, room?.tuning ?? DEFAULT_TUNING, world, CHARACTERS.WALK_RATE_SPEED);
     else sounds.reset();
@@ -752,7 +766,7 @@ function start(
     send(debugRoom.active ? debugRoom.startMessage() : { type: 'start' }); // DEBUG-ROOM: was send({ type: 'start' })
   }
   startButton.addEventListener('click', () => startRound(startButton));
-  for (const button of document.querySelectorAll<HTMLButtonElement>('.play-again')) {
+  for (const button of playAgainButtons) {
     button.addEventListener('click', () => startRound(button));
   }
   for (const button of document.querySelectorAll<HTMLButtonElement>('.to-lobby')) {
@@ -818,6 +832,20 @@ function start(
     scene.resize(width, height);
   }
 
+  // The arrow over this player's own character, in its guest's colour (the Creature's is paper).
+  function placeArrow(): void {
+    const { x, y, level } = scene?.arrow ?? { x: 0, y: 0, level: 0 };
+    ownArrow.hidden = level === 0 || !scene || !shownSnapshot;
+    if (ownArrow.hidden || !scene) return;
+    const snapshot = shownSnapshot;
+    const own = snapshot?.role === 'hunter' ? snapshot.hunters.find((hunter) => hunter.id === snapshot.self) : undefined;
+    if (own) dress(ownArrow, own.colour);
+    else ownArrow.style.removeProperty('--guest');
+    ownArrow.style.setProperty('--arrow-size', `${OWN.ARROW_SIZE}px`);
+    ownArrow.style.opacity = String(level);
+    ownArrow.style.transform = `translate(${x * HUD_WIDTH}px, ${(y * HUD_WIDTH) / scene.aspect}px)`;
+  }
+
   // Render the latest authoritative state; the client does not simulate movement or hits.
   let animationFrame = 0;
   let letterbox = '';
@@ -827,9 +855,12 @@ function start(
     const sparklePreview = debugMenu.takeSparklePreview(); // DEBUG-MENU
     if (sparklePreview) scene?.previewSparkle(sparklePreview); // DEBUG-MENU
     if (debugMenu.takeExorcismPreview()) scene?.previewExorcism(); // DEBUG-MENU
+    if (debugMenu.takeOpeningPreview()) opening.at = performance.now(); // DEBUG-MENU
     // Behind the lobby nobody sees the arena, so only its first frame is drawn, to compile its shaders.
     if (sceneIsNew ? !transition.animating() : !container.hidden) {
-      const frame = scene?.render(shownSnapshot, room?.tuning ?? DEFAULT_TUNING, debugMenu.fearPreview, debugMenu.firePreview); // DEBUG-MENU: was FEAR_PREVIEW
+      const frame = scene?.render(shownSnapshot, room?.tuning ?? DEFAULT_TUNING, debugMenu.fearPreview, debugMenu.firePreview, // DEBUG-MENU: was FEAR_PREVIEW
+        shownSnapshot?.roundId === opening.round ? (performance.now() - opening.at) / 1000 : Infinity);
+      placeArrow();
       if (frame?.heartbeat && shownSnapshot === snapshot && snapshot?.roundState === 'running') {
         const strength = .19 + frame.heartStrength * .46;
         audio.mix.play(`heartbeat/${frame.heartbeat}`, strength * (frame.heartbeat === 'dub' ? FEAR_TIMING.DUB_STRENGTH : 1));

@@ -51,6 +51,7 @@ import { cameraFor } from './camera-config.js';
 import { COLOURS } from './colours.js';
 import { maskModelUrl } from './masks.js';
 import { EXORCISM, exorcismFrame } from './exorcism.js';
+import { createOwnArrow, openingZoom, OWN } from './own-character.js';
 import { createFear, hunterFear, previewInput } from './fear.js';
 import { createFire, createSparkles, pickupChanges } from './particles.js';
 import { createPost } from './post.js';
@@ -60,7 +61,7 @@ import {
   BATTERY_LIGHT, BATTERY_LIGHT_REACH, BATTERY_LIGHT_RAYS, BATTERY_LIGHT_UNIFORMS, BATTERY_SPAWN, CANDLE_LIGHT_UNIFORMS, FIRE_LIGHT, FIRE_LIGHT_RAYS, FIRE_LIGHT_REACH,
   FIRE_LIGHT_UNIFORMS, FLASHLIGHT, HUNTER_RENDER_ORDER, MAX_BATTERY_LIGHTS, OUTLINE_MATERIAL, POOL_RAYS, POOL_UNIFORMS, RIM_RENDER_ORDER, SHADING, VFX, VFX_UNIFORMS, BATTERY_BODY_UNIFORMS, MOTE_COUNT, MOTE_PIXELS,
   batteryChargeFlash, batterySpawnPose, createBatteryMaterial, createBeamMaterial, createBlobShadowMaterial, createGlowMaterial,
-  createHaloMaterial, createMoteMaterial, createOutlineMaterial, createRimMaterial, ditheredBody, syncVfxUniforms,
+  createHaloMaterial, createMoteMaterial, createOutlineMaterial, createRimMaterial, createRingMaterial, ditheredBody, syncVfxUniforms,
 } from './vfx.js';
 import { VISION, VISION_COLORS } from './vision.js';
 
@@ -167,8 +168,10 @@ export const CATCH = {
   ZOOM_IN_SECONDS: 0.35,
   ZOOM_OUT_SECONDS: 0.4,
 };
-// Blob shadows sit this far above the floor, under the flat flashlight fan.
+// Blob shadows sit this far above the floor, under the flat flashlight fan, and the viewer's own ring
+// (own-character.ts) just over them.
 const SHADOW_LIFT = 0.5;
+const RING_LIFT = 0.8;
 // A battery's own long axis, cap up, which its entrance turns it about with WORLD_AXIS off.
 const LOCAL_UP = new Vector3(0, 1, 0);
 
@@ -369,7 +372,7 @@ export function createScene(
   const camera = new PerspectiveCamera(CAMERA.fieldOfView, CAMERA.aspect, CAMERA.near, CAMERA.far);
   camera.position.set(CAMERA.position.x, CAMERA.position.y, CAMERA.position.z);
   // Target determines the fixed rotation; no client movement or input controls this camera. Only
-  // the two cutscenes move it, along its own view, from and back to this place.
+  // a round's opening and the two cutscenes move it, along its own view, from and back to this place.
   camera.lookAt(CAMERA.target.x, CAMERA.target.y, CAMERA.target.z);
   const cameraHome = camera.position.clone();
   // The same view, never moved by a cutscene: what the mouse points through.
@@ -424,6 +427,16 @@ export function createScene(
     shadow.scale.set(radius, 1, radius);
     return shadow;
   }
+
+  // The viewer's own character (own-character.ts): the ring at a Hunter's feet, and where the arrow
+  // over its head belongs in the picture (0 to 1 from its top left), with how much of it shows.
+  const ringMaterial = createRingMaterial();
+  const ring = new Mesh(shadowGeometry, ringMaterial);
+  ring.visible = false;
+  scene.add(ring);
+  const ownArrow = createOwnArrow();
+  const arrow = { x: 0, y: 0, level: 0 };
+  const stillCamera = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   // Battery pickups: one battery per Battery Spawn marker the map declares, shown while the
   // server lists that point as active. Both roles see the same set, in the same order the
@@ -832,6 +845,8 @@ export function createScene(
     if (anyMask) wearMask(hunter, anyMask);
     hunter.group.position.copy(cameraAim);
     hunter.group.visible = hunter.beam.visible = hunter.glow.visible = true;
+    ring.position.copy(cameraAim);
+    ring.visible = true;
     const standIn = ensureCreature();
     standIn.group.position.copy(cameraAim);
     creatureFade.value = 1;
@@ -844,7 +859,8 @@ export function createScene(
   // `tuning` is the room's: the fan's length and width follow the values the server plays by.
   // `fearPreview` (the debug menu's fear preview) replaces a Hunter's band and dread. `firePreview`
   // (the debug menu's too) sets a Creature this client can already see burning, on this screen only.
-  function render(snapshot: Snapshot | null, tuning: Tuning, fearPreview: number | null = null, firePreview = false) {
+  // `elapsed` is how many seconds ago the snapshot's round opened.
+  function render(snapshot: Snapshot | null, tuning: Tuning, fearPreview: number | null = null, firePreview = false, elapsed = Infinity) {
     // The look values (NIGHT, CHARACTERS, BATTERY_LOOK, VIEW and vfx.ts's) may have been edited
     // in the debug menu since the last frame.
     syncNight();
@@ -919,6 +935,14 @@ export function createScene(
     } else if (exorcism && caughtCreature) {
       const focus = catchFocus.set(caughtCreature.x, world.floorY + EXORCISM.FOCUS_HEIGHT, caughtCreature.z);
       camera.position.lerp(catchCamera.subVectors(cameraHome, cameraAim).multiplyScalar(EXORCISM.ZOOM).add(focus), exorcism.zoom);
+    } else if (snapshot && snapshot.roundState !== 'ended' && !stillCamera.matches) {
+      // A round opens close on the viewer's own character, so that the eye follows it out to the whole map.
+      const own = snapshot.role === 'creature' ? snapshot.creature : snapshot.hunters.find((view) => view.id === self)?.position;
+      const zoom = openingZoom(elapsed);
+      if (own && zoom > 0) {
+        const focus = catchFocus.set(own.x, world.floorY + OWN.FOCUS_HEIGHT, own.z);
+        camera.position.lerp(catchCamera.subVectors(cameraHome, cameraAim).multiplyScalar(OWN.ZOOM).add(focus), zoom);
+      }
     }
     camera.updateMatrixWorld();
 
@@ -1127,6 +1151,28 @@ export function createScene(
     }
     fire.update(seconds, deltaSeconds, burning, creature ? fireFloor : null, CREATURE_HEIGHT, exorcism?.fire);
     updateFireLight(seconds, deltaSeconds, burning, exorcism?.fire.light ?? 1);
+
+    // The viewer's own character, where it was just drawn.
+    const ownBody = snapshot?.role === 'creature' ? creature?.group : self === null ? undefined : hunters.get(self)?.group;
+    const cutscene = caught !== null || exorcism !== null;
+    arrow.level = ownArrow.update(snapshot && ownBody ? {
+      elapsed, cutscene, down: selfView?.down ?? false, over: snapshot.roundState === 'ended',
+    } : null, deltaSeconds);
+    if (ownBody && arrow.level > 0) {
+      const top = world.floorY + (self === null ? CREATURE_HEIGHT + CREATURE_HOVER : HUNTER_HEIGHT) + OWN.ARROW_GAP;
+      const at = projected.set(ownBody.position.x, top, ownBody.position.z).project(camera);
+      arrow.x = (at.x + 1) / 2;
+      arrow.y = (1 - at.y) / 2;
+    }
+    ring.visible = selfView !== undefined && ownBody !== undefined && !cutscene;
+    if (selfView && ownBody) {
+      const outer = OWN.RING_RADIUS + OWN.RING_WIDTH / 2;
+      ring.position.set(ownBody.position.x, world.floorY + RING_LIFT, ownBody.position.z);
+      ring.scale.set(outer, 1, outer);
+      ringMaterial.uniforms.inner.value = 1 - OWN.RING_WIDTH / outer;
+      ringMaterial.uniforms.opacity.value = OWN.RING_OPACITY;
+      ringMaterial.uniforms.ringColor.value.set(COLOURS[selfView.colour].base);
+    }
     post.render();
     return fearFrame;
   }
@@ -1196,6 +1242,8 @@ export function createScene(
       const along = (world.floorY + GAMEPLAY.playerRadius - pointer.position.y) / way.y;
       return { x: pointer.position.x + way.x * along, z: pointer.position.z + way.z * along };
     },
+    // The arrow over the viewer's own character, as of the last frame.
+    arrow: arrow as Readonly<typeof arrow>,
     render, resize, dispose, previewSparkle, previewExorcism, renderer, aspect: CAMERA.aspect,
     // The colour beyond the map in the last frame, for the letterbox round the canvas.
     get backdrop() {

@@ -91,7 +91,7 @@ export type Game = {
   // gameplay-config.ts unless the host changed them between rounds. Every rule below reads
   // from here, never from GAMEPLAY directly, except the structural constants.
   tuning: Tuning;
-  hunters: Hunter[]; // empty in the lobby; H1..H4 in join order during a round
+  hunters: Hunter[]; // empty in the lobby; H1, H2, ... in join order during a round
   creature: Creature | null;
   creatureState: CreatureState;
   pickup: PickupState;
@@ -105,7 +105,9 @@ export type Game = {
   exorcism: ExorcismState | null; // set only while the exorcism cutscene plays
 };
 
+// The most players a room holds, and the fewest a round starts with.
 export const PLAYER_COUNT = GAMEPLAY.players.hunters + 1;
+export const MIN_PLAYERS = GAMEPLAY.players.minimum;
 export const HUNTER_IDS: readonly HunterId[] = ['H1', 'H2', 'H3', 'H4'];
 if (HUNTER_IDS.length !== GAMEPLAY.players.hunters) throw new Error('HunterId labels must match players.hunters');
 
@@ -220,18 +222,22 @@ export function roleOf(game: Game, player: PlayerId): 'creature' | HunterId | nu
   return game.hunters.find((hunter) => hunter.player === player)?.id ?? null;
 }
 
-// Starts a round for exactly PLAYER_COUNT distinct players: one becomes the Creature by
-// private server randomness, the rest become H1..H4 in the given order. Every start,
+// Starts a round for MIN_PLAYERS to PLAYER_COUNT distinct players: one becomes the Creature by
+// private server randomness, the rest become H1, H2, ... in the given order. Every start,
 // including a restart of a running round, rolls the Creature again. `looks` are the players'
 // lobby choices; anyone without one (a debug dummy) gets a free one as if seated there. Anyone
-// without one of the `names` goes by their seat's.
+// without one of the `names` goes by their seat's. `bots` are the players the server plays (bots/): they
+// are only ever Hunters, so a party needs someone who is not one.
 export function startRound(
   game: Game, players: readonly PlayerId[], looks: ReadonlyMap<PlayerId, Look> = new Map(), names: ReadonlyMap<PlayerId, string> = new Map(),
+  bots: ReadonlySet<PlayerId> = new Set(),
 ): void {
-  if (players.length !== PLAYER_COUNT || new Set(players).size !== PLAYER_COUNT) {
-    throw new Error(`A round needs exactly ${PLAYER_COUNT} distinct players`);
+  if (players.length < MIN_PLAYERS || players.length > PLAYER_COUNT || new Set(players).size !== players.length) {
+    throw new Error(`A round needs ${MIN_PLAYERS} to ${PLAYER_COUNT} distinct players`);
   }
-  const creatureIndex = randomInt(PLAYER_COUNT);
+  const candidates = players.filter((player) => !bots.has(player));
+  if (candidates.length === 0) throw new Error('A round needs someone to be the Creature: bots are only ever Hunters');
+  const creatureIndex = players.indexOf(candidates[randomInt(candidates.length)]);
   // Rolled fresh on every start, including restarts: no player keeps a spawn between rounds.
   const spawns = chooseSpawns(game.world.creatureSpawns, game.world.hunterSpawns, players.length - 1);
   const worn = [...looks.values()];
@@ -266,7 +272,7 @@ export function startRound(
   game.exorcism = null;
 }
 
-// Disconnect policy: a round cannot continue without all five players, so it is
+// Disconnect policy: a round cannot continue without everyone who started it, so it is
 // dropped entirely and the room returns to the lobby. Roles are forgotten.
 export function abandonRound(game: Game): void {
   game.hunters = [];

@@ -5,6 +5,7 @@
 import { EXORCISM } from './exorcism.js';
 import { FEAR_STAGES, FEAR_TIMING, type FearLevels } from './fear.js';
 import { FIRE, SPARKLE } from './particles.js';
+import { OWN } from './own-character.js';
 import { BLOOM, FEAR_LINE_COLOR, FEAR_PASS, GRADE } from './post.js';
 import { CANDLE_FLAMES } from './props.js';
 import { BATTERY_LOOK, CATCH, CHARACTERS, NIGHT, VIEW } from './scene.js';
@@ -185,6 +186,13 @@ add('Characters', 'vfx.ts', 'SHADING', SHADING, {
   OUTLINE_WIDTH: [0, 0.01, 0.0001], RIM_WIDTH: [0, 0.02, 0.0001], STAGGER_OUTLINE_COLOR: 'color', STAGGER_OUTLINE_WIDTH: [0, 0.02, 0.0001],
   SHADOW_STRENGTH: unit, DITHER_START: [-1, 1, 0.01], DITHER_WIDTH: [0.01, 2, 0.01],
   BLOB_SHADOW_OPACITY: unit, CREATURE_BLOB_SHADOW_OPACITY: unit,
+});
+
+add('Own character', 'own-character.ts', 'OWN', OWN, {
+  ZOOM: [0.1, 1, 0.01], FOCUS_HEIGHT: [0, 80, 1], PULL_BACK_SECONDS: [0, 3, 0.05],
+  ARROW_SECONDS: [0, 10, 0.1], ARROW_AGAIN_SECONDS: [0, 10, 0.1], ARROW_FADE_SECONDS: [0, 1, 0.01],
+  ARROW_SIZE: [10, 120, 1], ARROW_GAP: [0, 60, 1],
+  RING_RADIUS: [5, 60, 0.5], RING_WIDTH: [0.5, 10, 0.1], RING_OPACITY: unit,
 });
 
 add('Catch cutscene', 'scene.ts', 'CATCH', CATCH, {
