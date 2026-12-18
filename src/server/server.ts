@@ -19,13 +19,19 @@ import { dummyLooks, isDebugRole, startDebugRound } from './debug-room.js'; // D
 
 // `look` is the mask and colour this client has while in a room (src/shared/colours.ts): each unique in its room.
 // `name` is what they asked to go by there, '' if nothing (src/shared/names.ts): never logged.
-type Client = { id: string; socket: WebSocket; lastInput: number; alive: boolean; room: Room | null; look: Look; name: string };
+// `waiting` is the Discord instance they wait for a seat in, with the message that asked for it.
+type Client = {
+  id: string; socket: WebSocket; lastInput: number; alive: boolean; room: Room | null; look: Look; name: string;
+  waiting: { instance: string; wanted: Record<string, unknown> } | null;
+};
 // The host's only authority is starting rounds and choosing the map between them; the
 // simulation never consults it. `map` is the catalogue entry the room's game plays on.
 type Room = {
   code: string; host: Client; players: Client[]; game: Game; map: MapEntry; lastStart: number;
   // How many bots sit after the players, and the minds of those in the round (none in the lobby).
   botCount: number; bots: Bots;
+  // The Discord Activity instance this room is for: everyone who opened the game in one channel.
+  instance?: string;
   debug?: true; // DEBUG-ROOM
 };
 
@@ -33,6 +39,8 @@ type Room = {
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const CODE_LENGTH = 4;
 export const ROOM_CODE_PATTERN = new RegExp(`^[${CODE_ALPHABET}]{${CODE_LENGTH}}$`);
+
+const INSTANCE_PATTERN = /^[\w-]{1,200}$/;
 
 // What a new room starts on: the defaults from gameplay-config.ts, with the match length
 // taken from MATCH_SECONDS when the server was started with one. A server-side knob only;
@@ -174,17 +182,18 @@ export function createGameServer(catalog: MapCatalog = loadMapCatalog(), { log =
   ]);
 
   // `wanted` (here and in joinRoom) is the message itself, whose mask, colour and name may be anything.
-  function createRoom(client: Client, wanted: Record<string, unknown>, debug = false): void { // DEBUG-ROOM: the debug parameter
+  function createRoom(client: Client, wanted: Record<string, unknown>, debug = false, instance?: string): void { // DEBUG-ROOM: the debug parameter
     const map = catalog.default;
     client.look = chooseLook(wanted, 0, []);
     client.name = cleanName(wanted.name);
     const room: Room = {
       code: newCode(), host: client, players: [client], game: createGame(map.world, roomTuning()), map, lastStart: -Infinity,
-      botCount: 0, bots: new Map(),
+      botCount: 0, bots: new Map(), instance,
     };
     if (debug) room.debug = true; // DEBUG-ROOM
     rooms.set(room.code, room);
     client.room = room;
+    client.waiting = null;
     logRoom(room, `${debug ? 'debug room ' : ''}created by ${client.id} on ${map.id}`); // DEBUG-ROOM: the debug label
     sendMap(client, room);
     broadcastRoom(room);
@@ -202,6 +211,7 @@ export function createGameServer(catalog: MapCatalog = loadMapCatalog(), { log =
     room.game.world = entry.world;
     for (const player of room.players) sendMap(player, room);
     broadcastRoom(room);
+    seatWaiting(room.instance);
   }
 
   // Host only, and only between rounds, with the same finished-round handling as the map
@@ -216,6 +226,7 @@ export function createGameServer(catalog: MapCatalog = loadMapCatalog(), { log =
     if (room.game.roundState === 'ended') abandonRound(room.game);
     logRoom(room, `tuning ${tuningDifferences(tuning)}`);
     broadcastRoom(room);
+    seatWaiting(room.instance);
   }
 
   function joinRoom(client: Client, code: string, wanted: Record<string, unknown>): void {
@@ -240,9 +251,33 @@ export function createGameServer(catalog: MapCatalog = loadMapCatalog(), { log =
     // In a room filled up with bots, one of them makes way.
     room.botCount = Math.min(room.botCount, PLAYER_COUNT - room.players.length);
     client.room = room;
+    client.waiting = null;
     logRoom(room, `${client.id} joined`);
     sendMap(client, room);
     broadcastRoom(room);
+  }
+
+  // Discord has already brought these players together, so nobody is turned away: whoever finds no seat
+  // waits for one.
+  function enterInstance(client: Client, instance: string, wanted: Record<string, unknown>): void {
+    const room = [...rooms.values()].find((candidate) => candidate.instance === instance);
+    if (!room) {
+      createRoom(client, wanted, false, instance);
+    } else if (room.game.roundState === 'lobby' && room.players.length < PLAYER_COUNT) {
+      joinRoom(client, room.code, wanted);
+    } else {
+      client.waiting = { instance, wanted };
+      send(client, { type: 'waiting', reason: room.game.roundState === 'lobby' ? 'full' : 'started' });
+    }
+  }
+
+  // Called whenever an instance's room is back in the lobby, loses a guest there, or closes. The longest
+  // connected come first.
+  function seatWaiting(instance: string | undefined): void {
+    if (instance === undefined) return;
+    for (const client of clients) {
+      if (client.waiting?.instance === instance) enterInstance(client, instance, client.waiting.wanted);
+    }
   }
 
   // Disconnect policy, also used when a player leaves with the room's Leave button (the
@@ -251,6 +286,8 @@ export function createGameServer(catalog: MapCatalog = loadMapCatalog(), { log =
   // they were the host, the next guest to have joined becomes it, as someone has to end the result
   // screen. Outside a round, host gone: the room closes and everyone else is told why; anyone else
   // gone: a finished round is dropped and the rest are back in the lobby. No reconnect or takeover.
+  // A Discord room outlives its host there too, as the others are still in the channel: the next guest
+  // becomes the host.
   function leaveRoom(client: Client): void {
     const room = client.room;
     if (!room) return;
@@ -259,6 +296,7 @@ export function createGameServer(catalog: MapCatalog = loadMapCatalog(), { log =
     if (room.players.length === 0) {
       rooms.delete(room.code);
       logRoom(room, `${client.id} left; room closed`);
+      seatWaiting(room.instance);
       return;
     }
     if (room.game.roundState === 'reveal' || room.game.roundState === 'running') {
@@ -270,7 +308,7 @@ export function createGameServer(catalog: MapCatalog = loadMapCatalog(), { log =
       broadcastRoom(room);
       return;
     }
-    if (room.host === client) {
+    if (room.host === client && room.instance === undefined) {
       rooms.delete(room.code);
       logRoom(room, `host ${client.id} left; room closed`);
       for (const player of room.players) {
@@ -280,9 +318,11 @@ export function createGameServer(catalog: MapCatalog = loadMapCatalog(), { log =
       }
       return;
     }
+    if (room.host === client) room.host = room.players[0];
     if (room.game.roundState === 'ended') abandonRound(room.game);
     logRoom(room, `${client.id} left`);
     broadcastRoom(room);
+    seatWaiting(room.instance);
   }
 
   function handleMessage(client: Client, message: unknown, now: number): void {
@@ -302,6 +342,11 @@ export function createGameServer(catalog: MapCatalog = loadMapCatalog(), { log =
       const code = fields.code.trim().toUpperCase();
       if (ROOM_CODE_PATTERN.test(code)) joinRoom(client, code, fields);
       else send(client, { type: 'error', reason: 'not-found' });
+    } else if (
+      fields.type === 'enter' && only('instance', 'mask', 'colour', 'name') && !room && !client.waiting &&
+      typeof fields.instance === 'string' && INSTANCE_PATTERN.test(fields.instance)
+    ) {
+      enterInstance(client, fields.instance, fields);
     } else if (
       fields.type === 'look' && keys.length === 3 && isMaskId(fields.mask) && isColourId(fields.colour) &&
       room && room.game.roundState === 'lobby' &&
@@ -334,6 +379,11 @@ export function createGameServer(catalog: MapCatalog = loadMapCatalog(), { log =
     ) {
       // Starting again during or after a round is the testing reset: new spawns, new roles.
       room.lastStart = now;
+      // Play again skips the lobby, where those waiting would have been given the free seats.
+      if (room.instance !== undefined && room.game.roundState === 'ended') {
+        abandonRound(room.game);
+        seatWaiting(room.instance);
+      }
       room.bots = createBots(room.botCount);
       const bots = new Set(room.bots.keys());
       startRound(room.game, [...room.players.map((player) => player.id), ...bots], roomLooks(room), roomNames(room), bots);
@@ -345,6 +395,7 @@ export function createGameServer(catalog: MapCatalog = loadMapCatalog(), { log =
       abandonRound(room.game);
       logRoom(room, 'back to the lobby');
       broadcastRoom(room);
+      seatWaiting(room.instance);
     } else if (fields.type === 'leave' && keys.length === 1 && room) {
       leaveRoom(client);
     // DEBUG-ROOM: create a debug room, and start one with any number of players.
@@ -373,7 +424,7 @@ export function createGameServer(catalog: MapCatalog = loadMapCatalog(), { log =
 
   sockets.on('connection', (socket) => {
     socket.on('error', () => socket.terminate());
-    const client: Client = { id: `p${nextClientId++}`, socket, lastInput: performance.now(), alive: true, room: null, look: chooseLook({}, 0, []), name: '' };
+    const client: Client = { id: `p${nextClientId++}`, socket, lastInput: performance.now(), alive: true, room: null, look: chooseLook({}, 0, []), name: '', waiting: null };
     clients.add(client);
     logConnection(client, 'connected');
 

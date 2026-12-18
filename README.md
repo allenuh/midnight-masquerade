@@ -4,4 +4,4 @@ This repository contains a multiplayer browser game based heavily on the [Luigi'
 
 See [DOCUMENTATION.md](DOCUMENTATION.md) for the current prototype, its rules, and how to run and test it locally.
 
-The public game is at <https://play.allenliu.ca>. See [DEPLOYMENT.md](DEPLOYMENT.md) for how it is hosted and released.
+The public game is at <https://play.allenliu.ca>. See [DEPLOYMENT.md](DEPLOYMENT.md) for how it is hosted and released, and how to run it inside Discord.

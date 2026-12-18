@@ -1,3 +1,15 @@
+/* The ransom-note faces and the typewriter, served with the game: Discord blocks Google Fonts, where these
+   files are from (their Latin letters only; all under the SIL Open Font License). */
+@font-face { font-family: 'Abril Fatface'; font-style: normal; font-weight: 400; font-display: swap; src: url('./assets/fonts/abril-fatface.woff2') format('woff2'); }
+@font-face { font-family: 'Alfa Slab One'; font-style: normal; font-weight: 400; font-display: swap; src: url('./assets/fonts/alfa-slab-one.woff2') format('woff2'); }
+@font-face { font-family: 'Bodoni Moda'; font-style: normal; font-weight: 900; font-display: swap; src: url('./assets/fonts/bodoni-moda.woff2') format('woff2'); }
+@font-face { font-family: 'Bungee'; font-style: normal; font-weight: 400; font-display: swap; src: url('./assets/fonts/bungee.woff2') format('woff2'); }
+@font-face { font-family: 'Courier Prime'; font-style: normal; font-weight: 400; font-display: swap; src: url('./assets/fonts/courier-prime-400.woff2') format('woff2'); }
+@font-face { font-family: 'Courier Prime'; font-style: normal; font-weight: 700; font-display: swap; src: url('./assets/fonts/courier-prime-700.woff2') format('woff2'); }
+@font-face { font-family: 'Playfair Display'; font-style: italic; font-weight: 900; font-display: swap; src: url('./assets/fonts/playfair-display.woff2') format('woff2'); }
+@font-face { font-family: 'Rye'; font-style: normal; font-weight: 400; font-display: swap; src: url('./assets/fonts/rye.woff2') format('woff2'); }
+@font-face { font-family: 'UnifrakturMaguntia'; font-style: normal; font-weight: 400; font-display: swap; src: url('./assets/fonts/unifrakturmaguntia.woff2') format('woff2'); }
+
 /* The debug menu's plain monospace look is the page default; the designed screens set their own. */
 :root {
   color-scheme: dark;
