@@ -56,6 +56,23 @@ This turns auto-deploy off: turn it back on under **Settings** once `main` is fi
 CPU and memory are not the constraint: held to the free plan's 0.1 CPU and 512 MB, the server ran four full
 rooms at 30 updates a second, using about 2.5% of a core and 75 MB.
 
+## Discord
+
+The game also runs inside Discord as an Activity, from this same server. Nothing on Render changes.
+
+1. At <https://discord.com/developers/applications> create an application.
+2. **Installation**: tick both **User Install** and **Guild Install**.
+3. **Activities > Settings**: enable Activities. Leave iOS and Android off, as the game needs a keyboard or mouse.
+4. **Activities > URL Mappings**: map the prefix `/` to the target `play.allenliu.ca`, without `https://`.
+5. In Discord, turn on **User Settings > Advanced > Developer Mode**, join a voice channel in a server with
+   fewer than 25 members, and open the game from the App Launcher.
+
+Until Discord verifies the application, only its developer team and invited testers can open it.
+
+To try a branch first, map `/` to a tunnel instead of the live site. Run `npm run playtest`, then in another
+terminal `cloudflared tunnel --url http://localhost:5173`, and use the `trycloudflare.com` address it prints.
+Change the mapping back afterwards: someone else could be given that address.
+
 ## Debug features
 
 These are in the public build. They reach only the room of whoever uses them:

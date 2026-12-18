@@ -29,6 +29,9 @@ export type InputState = { up: boolean; down: boolean; left: boolean; right: boo
 export type ClientMessage =
   | { type: 'create'; mask?: MaskId; colour?: ColourId; name?: string }
   | { type: 'join'; code: string; mask?: MaskId; colour?: ColourId; name?: string }
+  // From a page inside Discord (src/client/discord.ts): the room of this Activity instance, which is made
+  // for the first to ask. With no seat to give, the server answers 'waiting' and gives one when it can.
+  | { type: 'enter'; instance: string; mask?: MaskId; colour?: ColourId; name?: string }
   // In the lobby only: wear this mask and colour, if nobody else has either.
   | { type: 'look'; mask: MaskId; colour: ColourId }
   // In the lobby only: go by this name, or by the seat's ("Guest 2") if it is empty.
@@ -120,6 +123,8 @@ export type RoomMessage = {
 // its scene from this and nothing else: it bundles no map of its own.
 export type MapMessage = { type: 'map'; map: GameMap };
 
+// The answer to 'enter' when every seat is taken, or a round is on. A seat follows as a join would.
+export type WaitingMessage = { type: 'waiting'; reason: 'full' | 'started' };
 export type ErrorMessage = { type: 'error'; reason: 'not-found' | 'full' | 'started' | 'host-left' };
 
 // A finished round's tallies for the result screen, the same for every player. Seconds are to a
@@ -203,4 +208,4 @@ export type CreatureSnapshot = RoundSnapshot & {
   burning: boolean;
   burnRemaining: number;
 };
-export type ServerMessage = RoomMessage | MapMessage | HunterSnapshot | CreatureSnapshot | ErrorMessage;
+export type ServerMessage = RoomMessage | MapMessage | HunterSnapshot | CreatureSnapshot | WaitingMessage | ErrorMessage;

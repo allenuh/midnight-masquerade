@@ -30,6 +30,7 @@ import { saveMask, savedMask } from './masks.js';
 import { createNameField, saveName, savedName } from './names.js';
 import { MASK_IDS, seatMask, type MaskId } from '../shared/masks.js';
 import { warmUpMap } from './warm-up-map.js';
+import { openDiscord } from './discord.js';
 import { debugRoom } from './debug-room.js'; // DEBUG-ROOM
 import { mountDebugMenu } from './debug-menu.js'; // DEBUG-MENU
 
@@ -38,6 +39,8 @@ const audio = createMixer(createVolumeControl(element('#audio-controls')));
 const sounds = createSoundEvents(audio.mix);
 const menuSounds = createMenuSounds(audio);
 const invitation = new URLSearchParams(location.search).get('room')?.trim().toUpperCase();
+// Set only when the page is open inside Discord, where the server picks the room.
+const discord = openDiscord();
 bindMenuButtons(audio.mix);
 const canvas = element<HTMLCanvasElement>('#arena');
 const container = element('#arena-container');
@@ -190,7 +193,7 @@ function start(
   // The last room message (membership, host flag) and the last round snapshot, if a
   // round exists. A room message replaces the snapshot: it means there is no round.
   let room: RoomMessage | null = null;
-  let joiningByLink = Boolean(invitation);
+  let joiningByLink = Boolean(invitation || discord);
   let snapshot: Snapshot | null = null;
   let menuNotice: string | null = null;
   let closedReason: string | null = null;
@@ -443,7 +446,7 @@ function start(
     // Outside a room: the title screen. In one: the invitation and the guest list.
     titleScreen.hidden = room !== null;
     roomScreen.hidden = room === null;
-    menu.hidden = !connected || room !== null || closedReason !== null;
+    menu.hidden = discord !== null || !connected || room !== null || closedReason !== null;
     createButton.disabled = joinButton.disabled = !connected;
     if (!room || inRound) nameField.cancel();
     if (room) {
@@ -598,8 +601,10 @@ function start(
   }
 
   socket.addEventListener('open', () => {
+    if (discord) {
+      send({ type: 'enter', instance: discord.instance, mask: savedMask(), colour: savedColour(), name: savedName() });
     // A code in the URL is just a typed code: prefill it and join.
-    if (invitation) {
+    } else if (invitation) {
       codeInput.value = invitation;
       joinRoom(invitation);
     }
@@ -621,6 +626,11 @@ function start(
           : message.reason === 'started' ? 'That game has already started.' : 'No room has that code.';
       }
       transition.uncover();
+      updateUi();
+      return;
+    }
+    if (message.type === 'waiting') {
+      menuNotice = message.reason === 'full' ? 'Waiting for a seat' : 'Waiting for the round to end';
       updateUi();
       return;
     }
@@ -656,7 +666,7 @@ function start(
   socket.addEventListener('close', () => {
     clearInput();
     snapshot = null;
-    closedReason ??= 'Disconnected. Reload this page to reconnect.';
+    closedReason ??= discord ? 'Disconnected. Reopen the game to reconnect.' : 'Disconnected. Reload this page to reconnect.';
     transition.uncover();
     updateUi();
   });
@@ -664,7 +674,7 @@ function start(
   socket.addEventListener('error', () => {
     clearInput();
     snapshot = null;
-    closedReason ??= 'Connection failed. Check that the server is running, then reload.';
+    closedReason ??= discord ? 'Connection failed. Reopen the game to try again.' : 'Connection failed. Check that the server is running, then reload.';
     transition.uncover();
     updateUi();
   });
@@ -788,6 +798,10 @@ function start(
   // is shown to copy by hand.
   copyLinkButton.addEventListener('click', () => {
     copyLinkButton.blur();
+    if (discord) {
+      void discord.invite().then((allowed) => { copyLinkButton.hidden = !allowed; }, () => {});
+      return;
+    }
     const shown = () => {
       inviteLink.hidden = false;
       inviteLink.select();
@@ -799,6 +813,12 @@ function start(
       window.setTimeout(() => { copyLinkButton.textContent = 'Copy invitation link'; }, 1500);
     }, shown);
   });
+  // Inside Discord, closing the game is how to leave, and a link to this page would open nothing.
+  if (discord) {
+    leaveButton.hidden = true;
+    copyLinkButton.textContent = 'Send an invitation';
+    copyLinkButton.hidden = !discord.canInvite;
+  }
   // Leave: back to the title screen on the same connection. The room code comes off the URL so a
   // reload doesn't join again.
   leaveButton.addEventListener('click', () => {

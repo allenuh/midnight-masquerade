@@ -20,6 +20,7 @@
     "test:browser": "playwright test"
   },
   "dependencies": {
+    "@discord/embedded-app-sdk": "^2.5.0",
     "three": "^0.186.0",
     "ws": "^8.21.3"
   },
